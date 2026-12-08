@@ -239,6 +239,7 @@ def stage_analyze(zpath, out, smoke, thr, n_boot):
     rec["tam_running"] = rec["tam_running"].map(lambda s: json.loads(s) if isinstance(s, str) and s else None)
     d = rec.merge(meta[["record_id", "patient_id", "parity", "gestational_age", "neonatal_asphyxia",
                         "apgar_1min", "apgar_5min", "figo_label"]], on="record_id", how="left")
+    d["parity"] = pd.to_numeric(d["parity"], errors="coerce")   # blank strings -> NaN -> excluded
     d["ga"] = d["gestational_age"].map(parse_ga)
     d["rec_no"] = d["record_id"].str.split("_").str[0].astype(int)
 
