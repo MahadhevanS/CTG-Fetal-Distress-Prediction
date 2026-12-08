@@ -86,3 +86,11 @@ class SelectionResult:
     window_scores: np.ndarray        # (n_channels, n_hops) quality score matrix
     n_switches: int = 0
     maternal_blank_4hz: Optional[np.ndarray] = None   # 1.0 where FHR was blanked as maternal-lookalike
+
+
+def truncate_selection(sel: "SelectionResult", n: int) -> "SelectionResult":
+    """The selection as it stood after the first n 4 Hz samples (for as-if-live replay)."""
+    from dataclasses import replace
+    return replace(sel, fhr_4hz=sel.fhr_4hz[:n], uc_4hz=sel.uc_4hz[:n],
+                   quality_4hz=sel.quality_4hz[:n], selected=sel.selected[:n],
+                   maternal_blank_4hz=None if sel.maternal_blank_4hz is None else sel.maternal_blank_4hz[:n])

@@ -1,0 +1,4 @@
+pid,ph,title,blurb
+1495,7.03,Real CTG: acidemic delivery P6 flags,"Real CTU-UHB recording 1495 (umbilical pH 7.03), last 40 minutes. Picked as a good-signal acidemic delivery that P6 scores high, so it flatters the model. Sensor stages are bypassed: this is recorded FHR and UC only."
+1241,6.99,Real CTG: acidemic delivery P6 misses,"Real CTU-UHB recording 1241 (umbilical pH 6.99), last 40 minutes. Picked as a good-signal acidemic delivery that P6 scores low: a miss. Sensor stages are bypassed: this is recorded FHR and UC only."
+1503,7.31,Real CTG: normal delivery,"Real CTU-UHB recording 1503 (umbilical pH 7.31), last 40 minutes. Picked as a clean-signal normal delivery that P6 scores low. Sensor stages are bypassed: this is recorded FHR and UC only."

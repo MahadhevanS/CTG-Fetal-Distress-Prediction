@@ -73,7 +73,9 @@ def _pulse_train(beats: np.ndarray, n: int, fs: float, shape: str,
 
 def make_fetal_hr(duration_s: float, rng, baseline: float = 140.0,
                   contraction_period_s: float = 180.0,
-                  decel_depth: float = 0.0) -> Tuple[np.ndarray, np.ndarray]:
+                  decel_depth: float = 0.0,
+                  brady: Optional[Tuple[float, float, float]] = None
+                  ) -> Tuple[np.ndarray, np.ndarray]:
     """Return (fhr_4hz, uc_4hz). decel_depth>0 adds late decels after each contraction."""
     n = int(duration_s * OUT_FS)
     t = np.arange(n) / OUT_FS
@@ -89,6 +91,10 @@ def make_fetal_hr(duration_s: float, rng, baseline: float = 140.0,
             fhr -= decel_depth * late
         c += contraction_period_s
     uc += 3.0 * rng.standard_normal(n) * 0.3
+    if brady is not None:                      # sustained bradycardia, 30 s ramps
+        a, b, bpm = brady
+        w = np.clip(np.minimum(t - a, b - t) / 30.0, 0.0, 1.0)
+        fhr = (1 - w) * fhr + w * (bpm + 1.5 * rng.standard_normal(n))
     return np.clip(fhr, 60, 210), uc
 
 
@@ -97,7 +103,8 @@ def simulate(duration_s: float = 600.0, fs: float = 250.0, seed: int = 0,
              decel_depth: float = 0.0, n_piezo: int = 2, n_electrode: int = 2,
              faults: Optional[List[Fault]] = None,
              reference: str = "ecg",
-             fetal_snr: float = 1.0) -> Tuple[SensorFrame, SimTruth]:
+             fetal_snr: float = 1.0,
+             brady: Optional[Tuple[float, float, float]] = None) -> Tuple[SensorFrame, SimTruth]:
     """
     Build a SensorFrame with known ground truth.
 
@@ -106,7 +113,7 @@ def simulate(duration_s: float = 600.0, fs: float = 250.0, seed: int = 0,
     """
     rng = np.random.default_rng(seed)
     n = int(duration_s * fs)
-    fhr, uc = make_fetal_hr(duration_s, rng, baseline, decel_depth=decel_depth)
+    fhr, uc = make_fetal_hr(duration_s, rng, baseline, decel_depth=decel_depth, brady=brady)
     nm = int(duration_s * OUT_FS)
     mhr = maternal_hr + 4.0 * np.convolve(rng.standard_normal(nm), np.ones(80) / 80, "same") * 5
     mhr = np.clip(mhr, 55, 120)

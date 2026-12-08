@@ -90,6 +90,18 @@ def default_predictor() -> Predictor:
         return PlaceholderFigoPredictor()
 
 
+def alert_quality(sel: SelectionResult) -> float:
+    """Quality the alert gate sees: the worse of the last 10 min and the last 2 min.
+
+    A 10-minute mean alone would still say "fine" five minutes into a total
+    dropout; the 2-minute term catches a recent loss.
+    """
+    q = sel.quality_4hz
+    if not len(q):
+        return 0.0
+    return float(min(q[-EPOCH_SAMPLES:].mean(), q[-480:].mean()))
+
+
 def run(frame: SensorFrame, predictor: Optional[Predictor] = None,
         quality_cfg: QualityConfig = QualityConfig(),
         unc_cfg: UncertaintyConfig = UncertaintyConfig()) -> PipelineOutput:
@@ -100,7 +112,6 @@ def run(frame: SensorFrame, predictor: Optional[Predictor] = None,
 
     p, sigma = predictor.predict(sel, report)
     # alert quality = quality over the same trailing epoch the finding comes from
-    tail = sel.quality_4hz[-EPOCH_SAMPLES:]
-    q = float(tail.mean()) if len(tail) else 0.0
+    q = alert_quality(sel)
     alert = decide(p, sigma, q, unc_cfg)
     return PipelineOutput(mref, results, sel, report, alert, getattr(predictor, 'last', None))

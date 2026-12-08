@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fetal Monitor Replay</title>
+<meta name="claude:search" content="An interactive replay of a multi-sensor fetal heart rate monitoring prototype. Pick a scenario, scrub through time and watch the sensor channels, signal-quality channel selection, FIGO findings and a risk alert that can say it cannot judge. Looks like a clinical monitoring dashboard with timeline charts. Also called a CTG monitor demo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* layout idea: one scrolling column; replay controls on top, alert beside P6 evidence, then the four stages in pipeline order */
+:root{
+  --bg:#f3f5f7; --card:#ffffff; --ink:#16222e; --muted:#5b6b7a; --line:#d5dde4;
+  --accent:#0f6f8a; --good:#1d7a4d; --warn:#b26a00; --bad:#b3261e;
+  --good-bg:#e4f3ea; --warn-bg:#fbefd9; --bad-bg:#fbe5e3; --grey-bg:#e8edf1;
+  --c0:#0f6f8a; --c1:#7a4fb5; --c2:#c0561e; --c3:#2f8f5b;
+  --font:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif; --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#10171d; --card:#18222b; --ink:#e6edf3; --muted:#94a6b5; --line:#2c3a46;
+  --accent:#4cb8d6; --good:#56c28a; --warn:#e0a24a; --bad:#ef7f76;
+  --good-bg:#17302473; --warn-bg:#3a2d16; --bad-bg:#3d1d1b; --grey-bg:#222e38;
+  --c0:#4cb8d6; --c1:#b393e6; --c2:#ee8d5a; --c3:#6fd19a; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#10171d; --card:#18222b; --ink:#e6edf3; --muted:#94a6b5; --line:#2c3a46;
+  --accent:#4cb8d6; --good:#56c28a; --warn:#e0a24a; --bad:#ef7f76;
+  --good-bg:#173024; --warn-bg:#3a2d16; --bad-bg:#3d1d1b; --grey-bg:#222e38;
+  --c0:#4cb8d6; --c1:#b393e6; --c2:#ee8d5a; --c3:#6fd19a; color-scheme:dark;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--font)}
+.wrap{max-width:1120px;margin:0 auto;padding:20px 16px 48px;display:flex;flex-direction:column;gap:16px}
+h1{font-size:24px;margin:0;font-weight:600;text-wrap:balance}
+h2{font-size:16px;margin:0 0 4px;font-weight:600}
+p{margin:0}
+.sub{color:var(--muted);max-width:68ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media(max-width:820px){.row{grid-template-columns:minmax(0,1fr)}}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:500}
+.tag{font:500 11px var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.tag.real{color:var(--warn)}
+.ctrl{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.ctrl input[type=range]{flex:1;min-width:200px;accent-color:var(--accent)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.pill{display:inline-block;border-radius:999px;padding:4px 14px;font-weight:600;font-size:18px}
+.pill.normal{background:var(--good-bg);color:var(--good)}
+.pill.distress{background:var(--bad-bg);color:var(--bad)}
+.pill.indeterminate{background:var(--warn-bg);color:var(--warn)}
+.chip{display:inline-block;border-radius:4px;padding:1px 8px;font:500 12px var(--mono);background:var(--grey-bg);color:var(--ink)}
+.chip.good{background:var(--good-bg);color:var(--good)}.chip.warn{background:var(--warn-bg);color:var(--warn)}.chip.bad{background:var(--bad-bg);color:var(--bad)}
+.meter{position:relative;height:22px;background:var(--grey-bg);border-radius:4px;margin:6px 0 2px;overflow:hidden}
+.meter .band{position:absolute;top:0;bottom:0;background:var(--accent);opacity:.28}
+.meter .dot{position:absolute;top:3px;bottom:3px;width:3px;background:var(--accent);border-radius:2px}
+.meter .thr{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--ink)}
+.meter.off .band,.meter.off .dot{display:none}
+.scale{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--muted)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:13px;margin-top:10px}
+.kv dt{color:var(--muted)}.kv dd{margin:0}
+canvas{width:100%;display:block}
+.cap{font-size:13px;color:var(--muted);margin-top:6px;max-width:80ch}
+.leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);margin-top:6px}
+.leg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+.epoch{border:1px solid var(--line);border-left-width:4px;border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.epoch.good{border-left-color:var(--good)}.epoch.warn{border-left-color:var(--warn)}.epoch.bad{border-left-color:var(--bad)}
+.epoch .head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.epoch .feat{font:12px var(--mono);color:var(--muted)}
+.drv{display:grid;grid-template-columns:minmax(0,150px) 1fr 52px;gap:8px;align-items:center;font-size:12px;margin:4px 0}
+.drv .bar{position:relative;height:10px;background:var(--grey-bg);border-radius:3px}
+.drv .bar b{position:absolute;top:0;bottom:0;border-radius:3px}
+ul.notes{margin:0;padding-left:18px;color:var(--muted);font-size:13px;max-width:90ch}
+ul.notes li{margin:3px 0}
+.empty{color:var(--muted);font-size:13px;padding:8px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Fetal monitor replay</h1>
+    <p class="sub">A research prototype that reads abdominal sensors and a maternal reference, picks the best channel, and reports FIGO findings and a P6 risk alert that can decline to answer. Pick a scenario, then scrub through time. The page shows only what the system would know at that moment.</p>
+  </header>
+
+  <section class="card" aria-label="Scenario and replay controls">
+    <div class="tabs" id="tabs" role="group" aria-label="Scenario"></div>
+    <p class="cap" id="blurb" style="margin-top:10px"></p>
+    <div class="ctrl" style="margin-top:12px">
+      <button id="play" type="button">Play</button>
+      <input id="slider" type="range" aria-label="Replay position in minutes" min="0" max="0" step="1" value="0">
+      <span class="mono" id="clock"></span>
+    </div>
+  </section>
+
+  <div class="row">
+    <section class="card" aria-live="polite" aria-label="Alert">
+      <div class="tag">Alert at this moment</div>
+      <div style="margin:8px 0"><span class="pill" id="pill"></span></div>
+      <p id="amsg" style="max-width:60ch"></p>
+      <div style="margin-top:12px" class="tag">P6 risk, with uncertainty</div>
+      <div class="meter" id="riskm"><div class="band" id="rband"></div><div class="dot" id="rdot"></div><div class="thr" id="rthr"></div></div>
+      <div class="scale"><span>0</span><span id="thrlab"></span><span>1</span></div>
+      <div style="margin-top:10px" class="tag">Signal quality</div>
+      <div class="meter" id="qm"><div class="band" id="qband" style="left:0"></div><div class="thr" id="qthr"></div></div>
+      <div class="scale"><span>0</span><span id="qlab"></span><span>1</span></div>
+      <dl class="kv" id="kv"></dl>
+    </section>
+    <section class="card">
+      <h2>What P6 saw</h2>
+      <p class="cap" style="margin-top:0">P6 risk after each 2.5-minute step. The shaded band is the uncertainty used by the alert, the dashed line is the alert threshold.</p>
+      <canvas id="p6c" height="150"></canvas>
+      <div style="margin-top:8px" class="tag">Strongest drivers of the latest score (push toward higher risk, right)</div>
+      <div id="drivers"></div>
+    </section>
+  </div>
+
+  <section class="card" id="sec1">
+    <h2>1. Sensors and maternal reference</h2>
+    <p class="cap" style="margin-top:0">Six seconds of raw signal near the current time. The maternal ECG (top) marks every maternal beat; the abdominal channels carry that beat much larger than the fetal one, which is why it has to be removed before the fetal rate can be read.</p>
+    <canvas id="rawc" height="270"></canvas>
+  </section>
+
+  <section class="card" id="sec2">
+    <h2>2. Signal quality and channel selection</h2>
+    <p class="cap" style="margin-top:0">Each abdominal channel is scored 0 to 1 every 5 seconds (darker means better). The top row shows which channel the system is using.</p>
+    <canvas id="heatc" height="150"></canvas>
+    <div class="leg" id="heatleg"></div>
+  </section>
+
+  <section class="card">
+    <h2>3. The heart rate the model sees</h2>
+    <p class="cap" style="margin-top:0">The selected channel's fetal heart rate after maternal separation. Gaps are where the system declined to report a value.</p>
+    <canvas id="fhrc" height="260"></canvas>
+    <div class="leg" id="fhrleg"></div>
+    <canvas id="qc" height="70" style="margin-top:6px"></canvas>
+    <canvas id="ucc" height="60" style="margin-top:2px"></canvas>
+  </section>
+
+  <section class="card">
+    <h2>4. FIGO findings and why</h2>
+    <p class="cap" style="margin-top:0">One card per completed 10-minute epoch. Each finding comes with the signal status of the same minutes, so a real finding can be told from a bad signal.</p>
+    <div id="epochs" style="display:flex;flex-direction:column;gap:10px;margin-top:10px"></div>
+  </section>
+
+  <section class="card">
+    <h2>What this does not show</h2>
+    <ul class="notes">
+      <li>Scenarios 1 to 4 are simulated signals from a simple generator. They show the stages work as designed, not how accurate they are on real abdominal recordings.</li>
+      <li>P6 is the frozen Phase 12.1 model. Its locked cross-validated AUROC is 0.69 (held-out 0.65). It has not been validated on this sensor set or any external cohort, and it is not a diagnostic.</li>
+      <li>The alert threshold (0.35) and the extra uncertainty term (0.05) are placeholders. The threshold comes from P6's in-sample scores. Neither is validated.</li>
+      <li>The three real recordings were picked from P6's in-sample scores to show a hit, a miss and a clear normal. They are not a performance estimate.</li>
+      <li>Replay is as-if-live: the stages run on the full recording once, then this page hides the future. A live version needs a streaming separation stage.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+const MANIFEST = /*__MANIFEST__*/[];
+const INLINE = /*__INLINE__*/null;
+const cache = {};
+let S = null, idx = 0, timer = null;
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const CH = ['--c0','--c1','--c2','--c3'];
+
+async function load(id){
+  if (cache[id]) return cache[id];
+  if (INLINE) { INLINE.forEach(s => cache[s.id] = s); return cache[id]; }
+  const r = await fetch(id + '.json'); cache[id] = await r.json(); return cache[id];
+}
+
+function setup(canvas, h){
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth;
+  canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr); canvas.style.height = h+'px';
+  const g = canvas.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
+  g.font = '11px '+css('--mono'); return {g,w,h};
+}
+function line(g, pts, color, width, dash){
+  g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash||[]); g.beginPath(); let pen=false;
+  for (const p of pts){ if (p===null){pen=false;continue;} if(!pen){g.moveTo(p[0],p[1]);pen=true;} else g.lineTo(p[0],p[1]); }
+  g.stroke(); g.setLineDash([]);
+}
+function series(arr, X, Y, upto){
+  const out=[]; for (let i=0;i<arr.length && i<=upto;i++){ out.push(arr[i]===null?null:[X(i/60),Y(arr[i])]); } return out;
+}
+
+function pillText(a){
+  if (a.state==='normal') return 'No alert';
+  if (a.state==='distress') return 'Distress alert';
+  return a.reason==='signal_quality' ? 'Signal too poor to judge' : 'Cannot decide';
+}
+const pretty = n => n.replace('raw:','').replace('severity:','').replace(/_/g,' ') + (n.startsWith('severity:')?' severity':'');
+
+function render(){
+  const snaps = S.snapshots, a = snaps[idx], now = a.t_min;
+  $('clock').textContent = 'Replay at ' + now.toFixed(1) + ' of ' + (S.dur_s/60).toFixed(0) + ' min';
+  const pill = $('pill'); pill.className = 'pill ' + a.state; pill.textContent = pillText(a);
+  $('amsg').textContent = a.message;
+
+  const M = S.meta, off = a.reason==='signal_quality';
+  $('riskm').classList.toggle('off', off);
+  const clamp = v => Math.max(0,Math.min(1,v));
+  $('rdot').style.left = (clamp(a.p)*100)+'%';
+  $('rband').style.left = (clamp(a.p-M.z*a.sigma_eff)*100)+'%';
+  $('rband').style.width = ((clamp(a.p+M.z*a.sigma_eff)-clamp(a.p-M.z*a.sigma_eff))*100)+'%';
+  $('rthr').style.left = (M.threshold*100)+'%';
+  $('thrlab').textContent = 'alert threshold ' + M.threshold.toFixed(2) + (off ? ' (risk not reported)' : '');
+  $('qband').style.width = (clamp(a.quality)*100)+'%';
+  $('qband').style.background = a.quality < M.q_min ? css('--warn') : css('--good');
+  $('qband').style.opacity = .55;
+  $('qthr').style.left = (M.q_min*100)+'%';
+  $('qlab').textContent = 'minimum to judge ' + M.q_min.toFixed(2);
+  $('kv').innerHTML = [
+    ['Risk', off ? 'not reported' : a.p.toFixed(2)+' ± '+(M.z*a.sigma_eff).toFixed(2)],
+    ['Model spread', a.sigma_model.toFixed(3)+' (5 frozen Huber folds)'],
+    ['Signal quality', a.quality.toFixed(2)+' (worse of last 10 min and last 2 min)']
+  ].map(r=>'<dt>'+r[0]+'</dt><dd class="mono">'+r[1]+'</dd>').join('');
+
+  drawP6(now); drawDrivers(a); drawRaw(now); drawHeat(now); drawFhr(now); drawEpochs(now);
+}
+
+function drawP6(now){
+  const {g,w,h} = setup($('p6c'),150), L=34,R=8,T=8,B=20, M=S.meta;
+  const x0=S.snapshots[0].t_min, x1=S.dur_s/60;
+  const X=t=>L+(t-x0)/(x1-x0)*(w-L-R), Y=v=>T+(1-v)*(h-T-B);
+  g.strokeStyle=css('--line'); g.fillStyle=css('--muted'); g.lineWidth=1;
+  for (const v of [0,.25,.5,.75,1]){ g.beginPath(); g.moveTo(L,Y(v)); g.lineTo(w-R,Y(v)); g.stroke(); g.fillText(v.toFixed(2),2,Y(v)+4); }
+  for (let t=Math.ceil(x0/10)*10;t<=x1;t+=10) g.fillText(t+' min',Math.min(X(t)-14,w-R-34),h-4);
+  const pts=S.snapshots.filter(s=>s.t_min<=now+1e-9);
+  g.fillStyle=css('--accent'); g.globalAlpha=.2; g.beginPath();
+  pts.forEach((s,i)=>{const y=Y(Math.min(1,s.p+M.z*s.sigma_eff)); i?g.lineTo(X(s.t_min),y):g.moveTo(X(s.t_min),y)});
+  [...pts].reverse().forEach(s=>g.lineTo(X(s.t_min),Y(Math.max(0,s.p-M.z*s.sigma_eff)))); g.closePath(); g.fill(); g.globalAlpha=1;
+  g.strokeStyle=css('--ink'); g.setLineDash([5,4]); g.beginPath(); g.moveTo(L,Y(M.threshold)); g.lineTo(w-R,Y(M.threshold)); g.stroke(); g.setLineDash([]);
+  line(g, pts.map(s=>[X(s.t_min),Y(s.p)]), css('--accent'), 2);
+  pts.forEach(s=>{ g.fillStyle = s.reason==='signal_quality'?css('--warn'): s.state==='distress'?css('--bad'): css('--accent');
+    g.beginPath(); g.arc(X(s.t_min),Y(s.p),s.reason==='signal_quality'?4:3,0,7); g.fill(); });
+}
+
+function drawDrivers(a){
+  const el=$('drivers');
+  if (!a.drivers.length){ el.innerHTML='<p class="empty">No P6 score yet.</p>'; return; }
+  const mx=Math.max(...a.drivers.map(d=>Math.abs(d.c)),.01);
+  el.innerHTML=a.drivers.map(d=>{
+    const w=Math.abs(d.c)/mx*50, pos=d.c>=0;
+    return '<div class="drv"><span>'+pretty(d.name)+'</span><span class="bar"><b style="left:'+(pos?50:50-w)+'%;width:'+w+'%;background:'+css(pos?'--bad':'--good')+'"></b></span><span class="mono">'+(d.c>0?'+':'')+d.c.toFixed(2)+'</span></div>';
+  }).join('');
+}
+
+function drawRaw(now){
+  const sec=$('sec1'); if (!S.raw.length){ sec.style.display='none'; return; } sec.style.display='';
+  let ex=S.raw[0]; for (const e of S.raw) if (e.t<=now*60) ex=e;
+  const names=Object.keys(ex.ch), n=names.length, {g,w,h}=setup($('rawc'),270), L=96, rh=(h-16)/n;
+  const len=ex.ch[names[0]].length, X=i=>L+i/(len-1)*(w-L-8);
+  names.forEach((nm,k)=>{
+    const d=ex.ch[nm], mx=Math.max(...d.map(Math.abs))||1, cy=8+rh*k+rh/2;
+    g.fillStyle=css('--muted'); g.fillText(nm,4,cy+4);
+    const ref=nm.startsWith('maternal'); const col=ref?css('--ink'):css(CH[(S.abdominal.indexOf(nm))%4]);
+    line(g,d.map((v,i)=>[X(i),cy-v/mx*(rh/2-3)]),col,1.2);
+  });
+  g.strokeStyle=css('--bad'); g.globalAlpha=.35;
+  S.maternal_beats.filter(b=>b>=ex.t&&b<ex.t+6).forEach(b=>{const x=X((b-ex.t)/6*(len-1)); g.beginPath(); g.moveTo(x,4); g.lineTo(x,h-12); g.stroke();});
+  g.globalAlpha=1; g.fillStyle=css('--muted'); g.fillText('red ticks: maternal beats found from the reference    window '+Math.floor(ex.t/60)+':'+String(ex.t%60).padStart(2,'0')+' (6 s)',L,h-2);
+}
+
+function drawHeat(now){
+  const sec=$('sec2'); if (!S.hop_scores.length){ sec.style.display='none'; return; } sec.style.display='';
+  const n=S.abdominal.length, {g,w,h}=setup($('heatc'),150), L=96, R=8, rowh=22, top=26;
+  const nh=S.hop_scores[0].length, X=i=>L+i/nh*(w-L-R), cw=(w-L-R)/nh;
+  g.fillStyle=css('--muted'); g.fillText('in use',4,17);
+  const upto=Math.min(nh,Math.floor(now*60/S.hop_s));
+  for (let k=0;k<upto;k++){ const c=S.selected[Math.min(S.selected.length-1,Math.floor(k*S.hop_s))];
+    g.fillStyle=css(CH[c%4]); g.fillRect(X(k),6,cw+.5,14); }
+  S.abdominal.forEach((nm,r)=>{
+    const y=top+r*(rowh+4); g.fillStyle=css('--muted'); g.fillText(nm,4,y+14);
+    g.fillStyle=css('--grey-bg'); g.fillRect(L,y,w-L-R,rowh);
+    for (let k=0;k<upto;k++){ g.globalAlpha=Math.max(.04,S.hop_scores[r][k]); g.fillStyle=css(CH[r%4]); g.fillRect(X(k),y,cw+.5,rowh); }
+    g.globalAlpha=1;
+  });
+  g.strokeStyle=css('--ink'); g.beginPath(); const xn=X(now*60/S.hop_s); g.moveTo(xn,0); g.lineTo(xn,h); g.stroke();
+  $('heatleg').innerHTML=S.abdominal.map((nm,i)=>'<span><i style="background:'+css(CH[i%4])+'"></i>'+nm+'</span>').join('')+'<span>'+S.n_switches+' channel switches in the full recording</span>';
+}
+
+function drawFhr(now){
+  const x1=S.dur_s/60, up=Math.floor(now*60);
+  const mk=(c,h,ymin,ymax)=>{const {g,w}=setup(c,h),L=40,R=8,T=8,B=18; return {g,w,h,L,R,T,B,X:t=>L+t/x1*(w-L-R),Y:v=>T+(1-(v-ymin)/(ymax-ymin))*(h-T-B)}};
+  // FHR
+  let c=mk($('fhrc'),260,60,200), g=c.g;
+  g.fillStyle=css('--good'); g.globalAlpha=.08; g.fillRect(c.L,c.Y(160),c.w-c.L-c.R,c.Y(110)-c.Y(160)); g.globalAlpha=1;
+  g.strokeStyle=css('--line'); g.fillStyle=css('--muted');
+  for (const v of [60,80,100,120,140,160,180,200]){ g.beginPath(); g.moveTo(c.L,c.Y(v)); g.lineTo(c.w-c.R,c.Y(v)); g.stroke(); g.fillText(v,6,c.Y(v)+4); }
+  for (let t=0;t<=x1;t+=10){ g.fillText(t+' min',Math.min(c.X(t)-14,c.w-c.R-34),c.h-4); g.beginPath(); g.moveTo(c.X(t),c.T); g.lineTo(c.X(t),c.h-c.B); g.stroke(); }
+  g.fillStyle=css('--warn'); g.globalAlpha=.16;
+  for (let i=0;i<=up&&i<S.maternal_blank.length;i++) if (S.maternal_blank[i]) g.fillRect(c.X(i/60),c.T,Math.max(1,c.X(1/60)-c.X(0)),c.h-c.T-c.B);
+  g.globalAlpha=1;
+  if (S.maternal_hr) line(g,series(S.maternal_hr,c.X,c.Y,up),css('--muted'),1);
+  if (S.truth_fhr) line(g,series(S.truth_fhr,c.X,c.Y,up),css('--ink'),1,[3,3]);
+  line(g,series(S.fused_fhr,c.X,c.Y,up),css('--accent'),1.8);
+  g.fillStyle=css('--bg'); g.globalAlpha=.6; g.fillRect(c.X(now),c.T,c.w-c.R-c.X(now),c.h-c.T-c.B); g.globalAlpha=1;
+  g.strokeStyle=css('--ink'); g.beginPath(); g.moveTo(c.X(now),c.T); g.lineTo(c.X(now),c.h-c.B); g.stroke();
+  $('fhrleg').innerHTML='<span><i style="background:'+css('--accent')+'"></i>fetal HR reported</span>'+
+    (S.truth_fhr?'<span><i style="background:'+css('--ink')+'"></i>simulated true fetal HR</span>':'')+
+    (S.maternal_hr?'<span><i style="background:'+css('--muted')+'"></i>maternal HR from reference</span><span><i style="background:'+css('--warn')+';opacity:.5"></i>blanked: looked like the maternal rate</span>':'')+
+    '<span><i style="background:'+css('--good')+';opacity:.4"></i>110 to 160 bpm</span>';
+  // quality
+  c=mk($('qc'),70,0,1); g=c.g; g.fillStyle=css('--muted'); g.fillText('quality',c.L+6,12); g.fillText('0',26,c.Y(0)+3); g.fillText('1',26,c.Y(1)+8);
+  g.setLineDash([4,3]); g.strokeStyle=css('--warn'); g.beginPath(); g.moveTo(c.L,c.Y(S.meta.q_min)); g.lineTo(c.w-c.R,c.Y(S.meta.q_min)); g.stroke(); g.setLineDash([]);
+  line(g,S.quality.slice(0,up+1).map((v,i)=>[c.X(i/60),c.Y(v)]),css('--good'),1.5);
+  g.fillStyle=css('--bg'); g.globalAlpha=.6; g.fillRect(c.X(now),c.T,c.w-c.R-c.X(now),c.h-c.T-c.B); g.globalAlpha=1;
+  // UC
+  c=mk($('ucc'),60,0,100); g=c.g; g.fillStyle=css('--muted'); g.fillText('UC',c.L+6,12);
+  line(g,S.uc.slice(0,up+1).map((v,i)=>[c.X(i/60),c.Y(Math.max(0,Math.min(100,v)))]),css('--c1'),1.2);
+  g.fillStyle=css('--bg'); g.globalAlpha=.6; g.fillRect(c.X(now),c.T,c.w-c.R-c.X(now),c.h-c.T-c.B); g.globalAlpha=1;
+}
+
+function drawEpochs(now){
+  const eps=S.epochs.filter(e=>e.t1<=now+1e-9);
+  if (!eps.length){ $('epochs').innerHTML='<p class="empty">No complete 10-minute epoch yet.</p>'; return; }
+  const sc={Normal:'good',Suspicious:'warn',Pathological:'bad',Unreadable:''};
+  $('epochs').innerHTML=eps.map(e=>{
+    const f=e.features, rc={RELIABLE:'good',CAUTION:'warn',UNRELIABLE:'bad'}[e.reliability], qc={GOOD:'good',DEGRADED:'warn',POOR:'bad'}[e.status];
+    const feat=e.readable?'baseline '+f.baseline_bpm+' bpm · variability '+f.variability_bpm+' bpm · accels '+f.n_accels+' · decels '+f.n_decels+' (early '+f.n_decel_early+', late '+f.n_decel_late+', variable '+f.n_decel_variable+', prolonged '+f.n_decel_prolonged+') · contractions '+f.n_contractions:'No measurements: too little usable signal.';
+    const chans=Object.entries(e.channels).map(([k,v])=>k+' '+Math.round(v*100)+'%').join(', ');
+    return '<div class="epoch '+rc+'"><div class="head"><b class="mono">'+e.t0+' to '+e.t1+' min</b>'+
+      '<span class="chip '+(sc[e.state]||'')+'">FIGO '+e.state+'</span>'+
+      '<span class="chip '+qc+'">signal '+e.status.toLowerCase()+' ('+e.quality.toFixed(2)+')</span>'+
+      '<span class="chip '+rc+'">'+e.reliability.toLowerCase()+'</span></div>'+
+      '<div class="feat">'+feat+'</div>'+
+      e.reasons.map(r=>'<div>Why: '+r+'</div>').join('')+
+      '<div class="feat">'+Math.round(e.measured*100)+'% of the epoch has a heart rate'+(e.maternal_blanked>0.005?', '+Math.round(e.maternal_blanked*100)+'% blanked as maternal-like':'')+(chans?' · from '+chans:'')+'</div>'+
+      (e.note?'<div style="color:var(--warn);font-size:13px">'+e.note+'</div>':'')+'</div>';
+  }).join('');
+}
+
+async function pick(id){
+  stop(); S = await load(id);
+  [...$('tabs').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===id));
+  $('blurb').innerHTML=(S.kind==='real'?'<span class="tag real">Real recording · sensor stages bypassed</span><br>':'<span class="tag">Simulated sensors</span><br>')+S.blurb;
+  const sl=$('slider'); sl.min=0; sl.max=S.snapshots.length-1; idx=S.snapshots.length-1; sl.value=idx;
+  render(); history.replaceState(null,'','#'+id);
+}
+function stop(){ if (timer){clearInterval(timer);timer=null;} $('play').textContent='Play'; }
+$('play').onclick=()=>{
+  if (timer){stop();return;}
+  if (idx>=S.snapshots.length-1) idx=0;
+  $('play').textContent='Pause';
+  timer=setInterval(()=>{ idx++; $('slider').value=idx; render(); if (idx>=S.snapshots.length-1) stop(); }, 700);
+};
+$('slider').oninput=e=>{ stop(); idx=+e.target.value; render(); };
+window.addEventListener('resize',()=>S&&render());
+(function init(){
+  $('tabs').innerHTML=MANIFEST.map((m,i)=>'<button type="button" data-id="'+m.id+'" aria-pressed="false">'+(i+1)+'. '+m.title+'</button>').join('');
+  $('tabs').onclick=e=>{ const b=e.target.closest('button'); if (b) pick(b.dataset.id); };
+  const h=location.hash.slice(1); pick(MANIFEST.some(m=>m.id===h)?h:MANIFEST[0].id);
+})();
+</script>
+</body>
+</html>
