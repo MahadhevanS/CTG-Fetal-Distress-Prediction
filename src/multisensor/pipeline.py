@@ -23,6 +23,30 @@ class Predictor(Protocol):
         """Return (probability of distress, model standard deviation)."""
 
 
+class P6Predictor:
+    """The locked P6 model on the selected FHR/UC (see p6.py for the exact chain).
+
+    sigma = sqrt(sigma_huber^2 + sigma_floor^2). sigma_huber is the real
+    disagreement between the 5 frozen Huber fold models (tiny: median ~0.007
+    on CTU-UHB). sigma_floor is a PLACEHOLDER for everything that spread does
+    not capture (logistic-regression parameter uncertainty, calibration,
+    domain shift to a new sensor set). It was not estimated from data; without
+    it the model-uncertainty branch of the gate would almost never fire.
+    """
+
+    def __init__(self, sigma_floor: float = 0.05, model=None):
+        from .p6 import P6Model
+        self.model = model or P6Model()
+        self.sigma_floor = sigma_floor
+        self.last = None
+
+    def predict(self, sel, report):
+        self.last = self.model.predict_stream(sel.fhr_4hz, sel.uc_4hz)
+        if self.last is None:                     # < 20 min of usable signal
+            return 0.5, 1.0
+        return self.last.probability, float(np.hypot(self.last.sigma, self.sigma_floor))
+
+
 class PlaceholderFigoPredictor:
     """STAND-IN until the locked P6 model is wired to this input path.
 
@@ -46,16 +70,30 @@ class PipelineOutput:
     selection: SelectionResult
     report: FigoReport
     alert: Alert
+    p6: object = None                # P6Result when the P6 predictor was used
 
     def summary(self) -> str:
-        lines = [self.alert.message, "", "FIGO findings and signal status per epoch:", self.report.to_text()]
+        lines = [self.alert.message]
+        if self.p6 is not None:
+            from .p6 import STATE_NAMES
+            lines.append(f"P6 research state: {STATE_NAMES[self.p6.research_state]}; "
+                         f"top drivers: " + ", ".join(f"{n} ({c:+.2f})" for n, _, c in self.p6.drivers[:3]))
+        lines += ["", "FIGO findings and signal status per epoch:", self.report.to_text()]
         return "\n".join(lines)
+
+
+def default_predictor() -> Predictor:
+    """P6 when its frozen artifacts are present, otherwise the FIGO stand-in."""
+    try:
+        return P6Predictor()
+    except Exception:                         # artifacts missing / unreadable
+        return PlaceholderFigoPredictor()
 
 
 def run(frame: SensorFrame, predictor: Optional[Predictor] = None,
         quality_cfg: QualityConfig = QualityConfig(),
         unc_cfg: UncertaintyConfig = UncertaintyConfig()) -> PipelineOutput:
-    predictor = predictor or PlaceholderFigoPredictor()
+    predictor = predictor or default_predictor()
     mref, results = separate(frame)
     sel = select_channels(results, frame.uc, frame.uc_fs, frame.duration_s, quality_cfg)
     report = build_report(sel)
@@ -65,4 +103,4 @@ def run(frame: SensorFrame, predictor: Optional[Predictor] = None,
     tail = sel.quality_4hz[-EPOCH_SAMPLES:]
     q = float(tail.mean()) if len(tail) else 0.0
     alert = decide(p, sigma, q, unc_cfg)
-    return PipelineOutput(mref, results, sel, report, alert)
+    return PipelineOutput(mref, results, sel, report, alert, getattr(predictor, 'last', None))

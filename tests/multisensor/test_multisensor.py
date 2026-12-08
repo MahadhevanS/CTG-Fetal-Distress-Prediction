@@ -7,7 +7,9 @@ from src.multisensor.quality import QualityConfig, score_channels, select_channe
 from src.multisensor.separation import detect_maternal_reference, separate
 from src.multisensor.simulator import Fault, simulate
 from src.multisensor.types import SensorFrame, SensorKind
-from src.multisensor.uncertainty import AbstainReason, AlertState, decide
+from src.multisensor.uncertainty import AbstainReason, AlertState, UncertaintyConfig, decide
+
+CFG = UncertaintyConfig(threshold=0.5)
 
 
 def _mae(est, truth):
@@ -90,19 +92,19 @@ def test_all_channels_dead_gives_no_fhr_and_low_quality():
 
 # ---------------- stage 4a: uncertainty gate ---------------------------------
 def test_uncertainty_gate():
-    a = decide(0.9, 0.05, quality=0.95)
+    a = decide(0.9, 0.05, quality=0.95, cfg=CFG)
     assert a.state == AlertState.DISTRESS
-    a = decide(0.05, 0.05, quality=0.95)
+    a = decide(0.05, 0.05, quality=0.95, cfg=CFG)
     assert a.state == AlertState.NORMAL
-    a = decide(0.5, 0.2, quality=0.95)
+    a = decide(0.5, 0.2, quality=0.95, cfg=CFG)
     assert (a.state, a.reason) == (AlertState.INDETERMINATE, AbstainReason.MODEL_UNCERTAINTY)
-    a = decide(0.95, 0.01, quality=0.2)                  # confident model, bad signal
+    a = decide(0.95, 0.01, quality=0.2, cfg=CFG)                  # confident model, bad signal
     assert (a.state, a.reason) == (AlertState.INDETERMINATE, AbstainReason.SIGNAL_QUALITY)
 
 
 def test_poor_signal_widens_uncertainty():
-    clean = decide(0.6, 0.05, quality=1.0)
-    mediocre = decide(0.6, 0.05, quality=0.55)
+    clean = decide(0.6, 0.05, quality=1.0, cfg=CFG)
+    mediocre = decide(0.6, 0.05, quality=0.55, cfg=CFG)
     assert mediocre.sigma_effective > clean.sigma_effective
     assert clean.state == AlertState.DISTRESS and mediocre.state == AlertState.INDETERMINATE
 

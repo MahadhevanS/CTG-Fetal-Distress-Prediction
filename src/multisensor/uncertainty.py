@@ -25,7 +25,10 @@ combine:
          upper bound <  threshold -> NORMAL
          otherwise                -> INDETERMINATE (model uncertainty)
 
-All thresholds below are placeholders. They have NOT been tuned or
+The 0.35 threshold is a placeholder chosen from P6's IN-SAMPLE score
+distribution on CTU-UHB (flags ~22% of patients; in-sample sensitivity 0.50,
+specificity 0.85, PPV 0.45). P6 has no locked operating point, and in-sample
+figures are optimistic. All thresholds below are placeholders. They have NOT been tuned or
 validated; the right values come from a calibration study that trades the
 abstention rate against error rate on real recordings.
 """
@@ -50,7 +53,7 @@ class AbstainReason(str, Enum):
 @dataclass
 class UncertaintyConfig:
     q_min: float = 0.5               # below this the signal is too poor to judge
-    threshold: float = 0.5           # risk threshold for DISTRESS
+    threshold: float = 0.35          # P6 risk threshold for DISTRESS (PLACEHOLDER, see below)
     z: float = 1.0                   # interval half-width in sigma_eff
     k_q: float = 0.3                 # how strongly poor signal inflates uncertainty
 
