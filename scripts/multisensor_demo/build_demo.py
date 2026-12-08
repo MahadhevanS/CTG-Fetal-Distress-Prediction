@@ -4,7 +4,7 @@ Build the replay demo for the multi-sensor pipeline.
     python scripts/multisensor_demo/build_demo.py OUT_DIR [--inline]
 
 Runs each scenario through the real pipeline (separation -> selection -> FIGO
-layer -> P6 -> uncertainty gate), replays the alert every 2.5 minutes, and
+layer -> URM = P6/TAM + parity -> uncertainty gate), replays the alert every 2.5 minutes, and
 writes OUT_DIR/index.html plus one JSON file per scenario. With --inline the
 data is embedded in index.html so it opens straight from disk (file://).
 
@@ -25,17 +25,20 @@ sys.path.insert(0, REPO)
 warnings.filterwarnings("ignore")
 
 from src.multisensor.figo_report import build_report  # noqa: E402
-from src.multisensor.p6 import FEATURE_NAMES, STATE_NAMES, P6Model  # noqa: E402
-from src.multisensor.pipeline import P6Predictor, alert_quality  # noqa: E402
+from src.multisensor.p6 import FEATURE_NAMES  # noqa: E402
+from src.multisensor.pipeline import alert_quality  # noqa: E402
 from src.multisensor.quality import QualityConfig, select_channels  # noqa: E402
 from src.multisensor.separation import separate  # noqa: E402
 from src.multisensor.simulator import Fault, simulate  # noqa: E402
 from src.multisensor.types import SelectionResult, truncate_selection  # noqa: E402
 from src.multisensor.uncertainty import UncertaintyConfig, decide  # noqa: E402
+from src.multisensor.urm import ALPHA, URM_CAL_SIGMA, URMModel  # noqa: E402
 
 OUT_FS = 4.0
 UNC = UncertaintyConfig()
 ALL = ("electrode1", "electrode2", "piezo1", "piezo2")
+PARITIES = [0, 1, 2, 3, 4]
+MARGINS = [0.0, 0.02, URM_CAL_SIGMA]       # calibration margin added to the model spread
 
 
 def r(x, n=2):
@@ -46,24 +49,33 @@ def series1hz(a, scale=1.0):
     return [None if v == 0 else round(float(v) * scale, 1) for v in a[::4]]
 
 
-def replay(sel: SelectionResult, predictor: P6Predictor, dur_s: float):
-    out = []
+def replay(sel: SelectionResult, urm: URMModel, dur_s: float):
+    """Alert every 2.5 min for each parity and uncertainty margin (both are inputs the page can change)."""
+    out = {f"{p}_{m}": [] for p in PARITIES for m in range(len(MARGINS))}
+    drivers = []
     for t_min in np.arange(20.0, dur_s / 60.0 + 1e-9, 2.5):
         n = int(t_min * 60 * OUT_FS)
         sub = truncate_selection(sel, n)
-        rep = build_report(sub)
-        p, sigma = predictor.predict(sub, rep)
         q = alert_quality(sub)
-        a = decide(p, sigma, q, UNC)
-        res = predictor.last
-        last_ep = rep.latest
-        out.append(dict(
-            t_min=float(t_min), state=a.state.value, reason=a.reason.value, p=r(a.probability, 3),
-            sigma_model=r(a.sigma_model, 3), sigma_eff=r(a.sigma_effective, 3), quality=r(q, 3),
-            message=a.message,
-            drivers=[] if res is None else [dict(name=nm, z=r(z, 2), c=r(c, 3)) for nm, z, c in res.drivers],
-            figo_epoch=None if last_ep is None else last_ep.index))
-    return out
+        prep = urm.prepare(sub.fhr_4hz, sub.uc_4hz)
+        drivers.append([] if prep is None else
+                       [dict(name=nm, z=r(z, 2), c=r(c, 3)) for nm, z, c in urm.finish(prep, 0).drivers])
+        for par in PARITIES:
+            res = None if prep is None else urm.finish(prep, par)
+            first = None
+            if res is not None:                      # Phase 26 rule: first time the running score crosses
+                hit = np.where(res.running >= UNC.threshold)[0]
+                if len(hit):
+                    first = float(res.window_starts_min[hit[0]] + 20.0)
+            for mi, m in enumerate(MARGINS):
+                p, sigma = (0.5, 1.0) if res is None else (res.probability, float(np.hypot(res.sigma, m)))
+                a = decide(p, sigma, q, UNC)
+                out[f"{par}_{mi}"].append(dict(
+                    t_min=float(t_min), state=a.state.value, reason=a.reason.value, p=r(a.probability, 3),
+                    sigma_model=r(a.sigma_model, 3), sigma_eff=r(a.sigma_effective, 3), quality=r(q, 3),
+                    message=a.message, p_tam=None if res is None else r(res.p_tam, 3),
+                    p_parity=None if res is None else r(res.p_parity, 3), first_cross_min=first))
+    return out, drivers
 
 
 def figo_epochs(rep):
@@ -76,11 +88,14 @@ def figo_epochs(rep):
 
 
 def sim_scenario(sid, title, blurb, dur_s, predictor, **kw):
+    kw.setdefault('parity_default', 0)
+    parity_default = kw.pop('parity_default')
     print("scenario", sid, flush=True)
     frame, truth = simulate(dur_s, **kw)
     mref, res = separate(frame)
     sel = select_channels(res, frame.uc, frame.uc_fs, frame.duration_s, QualityConfig())
     rep = build_report(sel)
+    replay_drivers = replay(sel, predictor, dur_s)
     fs = frame.fs
     # short raw excerpts every 2 minutes (6 s at 100 Hz) for the sensor view
     ex = []
@@ -102,10 +117,10 @@ def sim_scenario(sid, title, blurb, dur_s, predictor, **kw):
         selected=[int(v) for v in sel.selected[::4]],
         hop_s=sel.hop_s, hop_scores=[[round(float(v), 3) for v in row] for row in sel.window_scores],
         n_switches=sel.n_switches, raw=ex, maternal_beats=[round(float(b), 2) for b in mb],
-        epochs=figo_epochs(rep), snapshots=replay(sel, predictor, dur_s))
+        epochs=figo_epochs(rep), snaps=replay_drivers[0], drivers=replay_drivers[1], parity_default=parity_default)
 
 
-def real_scenario(sid, title, blurb, pid, ph, minutes, predictor):
+def real_scenario(sid, title, blurb, pid, ph, minutes, predictor, parity):
     from ingestion import load_ctu_chb_record
     print("scenario", sid, flush=True)
     fhr, uc, _ = load_ctu_chb_record(os.path.join(REPO, "data", "raw", "ctu-chb-intrapartum", pid))
@@ -119,13 +134,14 @@ def real_scenario(sid, title, blurb, pid, ph, minutes, predictor):
                           channel_names=["recorded FHR"], hop_s=5.0, window_scores=np.zeros((1, 1)),
                           maternal_blank_4hz=np.zeros(len(fhr)))
     rep = build_report(sel)
+    rp = replay(sel, predictor, len(fhr) / OUT_FS)
     return dict(
         id=sid, title=title, blurb=blurb, kind="real", dur_s=len(fhr) / OUT_FS, record=pid, ph=ph,
         channels=[], abdominal=["recorded FHR"], truth_fhr=None, maternal_hr=None, channel_fhr={},
         fused_fhr=series1hz(fhr), uc=[round(float(v), 1) for v in uc[::4]],
         quality=[round(float(v), 3) for v in q[::4]], maternal_blank=[0] * (len(fhr) // 4),
         selected=[0] * (len(fhr) // 4), hop_s=5.0, hop_scores=[], n_switches=0, raw=[], maternal_beats=[],
-        epochs=figo_epochs(rep), snapshots=replay(sel, predictor, len(fhr) / OUT_FS))
+        epochs=figo_epochs(rep), snaps=rp[0], drivers=rp[1], parity_default=int(parity))
 
 
 def main():
@@ -134,7 +150,9 @@ def main():
     ap.add_argument("--inline", action="store_true")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    predictor = P6Predictor()
+    predictor = URMModel()
+    import pandas as pd
+    meta_csv = pd.read_csv(os.path.join(REPO, 'data', 'raw', 'ctu-chb-intrapartum', 'clinical_metadata.csv')).set_index('record_id')
     D = 2400.0
     sc = [
         sim_scenario("clean", "Clean array", "All four abdominal channels are healthy. The maternal ECG reference is clean.",
@@ -156,9 +174,10 @@ def main():
     import csv
     rows = list(csv.DictReader(open(os.path.join(REPO, "scripts", "multisensor_demo", "real_picks.csv"))))
     for i, row in enumerate(rows):
-        sc.append(real_scenario(f"real{i + 1}", row["title"], row["blurb"], row["pid"], float(row["ph"]), 40, predictor))
+        sc.append(real_scenario(f"real{i + 1}", row["title"], row["blurb"], row["pid"], float(row["ph"]), 40, predictor,
+                                 meta_csv.loc[int(row["pid"]), "parity"]))
 
-    meta = dict(threshold=UNC.threshold, q_min=UNC.q_min, z=UNC.z, k_q=UNC.k_q, features=FEATURE_NAMES)
+    meta = dict(alpha=ALPHA, parities=PARITIES, margins=MARGINS, threshold=UNC.threshold, q_min=UNC.q_min, z=UNC.z, k_q=UNC.k_q, features=FEATURE_NAMES)
     manifest = []
     for s in sc:
         s["meta"] = meta

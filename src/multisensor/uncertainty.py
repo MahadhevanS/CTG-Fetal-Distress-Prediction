@@ -25,11 +25,12 @@ combine:
          upper bound <  threshold -> NORMAL
          otherwise                -> INDETERMINATE (model uncertainty)
 
-The 0.35 threshold is a placeholder chosen from P6's IN-SAMPLE score
-distribution on CTU-UHB (flags ~22% of patients; in-sample sensitivity 0.50,
-specificity 0.85, PPV 0.45). P6 has no locked operating point, and in-sample
-figures are optimistic. All thresholds below are placeholders. They have NOT been tuned or
-validated; the right values come from a calibration study that trades the
+The 0.2101 threshold is the URM operating point from Phase 26 (mean of the 5
+canonical-fold thresholds at 80% target sensitivity). In canonical CV it gave
+sensitivity 0.86, specificity 0.38, PPV 0.26 and 0.49 false alerts per
+patient: it favours catching cases over avoiding false alarms. It was not
+re-derived for the final-fit artifacts. q_min, z and k_q below are
+placeholders: they have NOT been tuned or validated; the right values come from a calibration study that trades the
 abstention rate against error rate on real recordings.
 """
 from dataclasses import dataclass
@@ -48,12 +49,13 @@ class AbstainReason(str, Enum):
     NONE = "none"
     SIGNAL_QUALITY = "signal_quality"
     MODEL_UNCERTAINTY = "model_uncertainty"
+    MISSING_INPUT = "missing_input"          # e.g. parity not supplied to the URM
 
 
 @dataclass
 class UncertaintyConfig:
     q_min: float = 0.5               # below this the signal is too poor to judge
-    threshold: float = 0.35          # P6 risk threshold for DISTRESS (PLACEHOLDER, see below)
+    threshold: float = 0.2101        # URM operating point: 80% target sensitivity (Phase 26)
     z: float = 1.0                   # interval half-width in sigma_eff
     k_q: float = 0.3                 # how strongly poor signal inflates uncertainty
 
@@ -67,6 +69,12 @@ class Alert:
     sigma_effective: float
     quality: float
     message: str
+
+
+def missing_input_alert(name: str, quality: float) -> "Alert":
+    return Alert(AlertState.INDETERMINATE, AbstainReason.MISSING_INPUT, float("nan"), float("nan"),
+                 float("nan"), float(quality),
+                 f"Cannot judge: required input '{name}' was not provided. The model is not run without it.")
 
 
 def decide(probability: float, sigma_model: float, quality: float,

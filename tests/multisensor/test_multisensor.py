@@ -112,7 +112,7 @@ def test_poor_signal_widens_uncertainty():
 # ---------------- stage 3b + end to end --------------------------------------
 def test_end_to_end_clean_recording_is_reliable_and_explained():
     fr, _ = simulate(1200, seed=3, decel_depth=40)
-    out = run(fr)
+    out = run(fr, parity=0)
     assert len(out.report.epochs) == 2
     for e in out.report.epochs:
         assert e.reliability == "RELIABLE" and e.quality_status == "GOOD"
@@ -125,7 +125,7 @@ def test_end_to_end_signal_loss_is_called_unreliable_not_normal():
     # second epoch has every channel dead
     faults = [Fault(n, 600, 1200, "dropout") for n in ("electrode1", "electrode2", "piezo1", "piezo2")]
     fr, _ = simulate(1200, seed=3, faults=faults)
-    out = run(fr)
+    out = run(fr, parity=0)
     assert out.report.epochs[0].reliability == "RELIABLE"
     assert out.report.epochs[1].reliability == "UNRELIABLE"
     assert out.alert.state == AlertState.INDETERMINATE
@@ -134,7 +134,7 @@ def test_end_to_end_signal_loss_is_called_unreliable_not_normal():
 
 def test_short_recording_reports_no_epoch():
     fr, _ = simulate(120, seed=0)
-    out = run(fr)
+    out = run(fr, parity=0)
     assert out.report.epochs == []
     assert "No complete" in out.report.to_text()
 

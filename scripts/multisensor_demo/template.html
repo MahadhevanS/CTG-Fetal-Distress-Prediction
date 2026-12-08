@@ -80,12 +80,19 @@ ul.notes li{margin:3px 0}
 <div class="wrap">
   <header>
     <h1>Fetal monitor replay</h1>
-    <p class="sub">A research prototype that reads abdominal sensors and a maternal reference, picks the best channel, and reports FIGO findings and a P6 risk alert that can decline to answer. Pick a scenario, then scrub through time. The page shows only what the system would know at that moment.</p>
+    <p class="sub">A research prototype that reads abdominal sensors and a maternal reference, picks the best channel, and reports FIGO findings and a URM risk alert that can decline to answer. Pick a scenario, then scrub through time. The page shows only what the system would know at that moment.</p>
   </header>
 
   <section class="card" aria-label="Scenario and replay controls">
     <div class="tabs" id="tabs" role="group" aria-label="Scenario"></div>
     <p class="cap" id="blurb" style="margin-top:10px"></p>
+    <div class="ctrl" style="margin-top:12px">
+      <span class="tag">Parity (admission record)</span><div class="tabs" id="parity" role="group" aria-label="Parity"></div>
+    </div>
+    <div class="ctrl" style="margin-top:12px">
+      <span class="tag">Uncertainty margin</span><div class="tabs" id="margin" role="group" aria-label="Uncertainty margin"></div>
+      <span class="cap" style="margin:0">Wider means more "cannot decide" and fewer, more reliable calls.</span>
+    </div>
     <div class="ctrl" style="margin-top:12px">
       <button id="play" type="button">Play</button>
       <input id="slider" type="range" aria-label="Replay position in minutes" min="0" max="0" step="1" value="0">
@@ -98,19 +105,19 @@ ul.notes li{margin:3px 0}
       <div class="tag">Alert at this moment</div>
       <div style="margin:8px 0"><span class="pill" id="pill"></span></div>
       <p id="amsg" style="max-width:60ch"></p>
-      <div style="margin-top:12px" class="tag">P6 risk, with uncertainty</div>
+      <div style="margin-top:12px" class="tag">URM risk, with uncertainty</div>
       <div class="meter" id="riskm"><div class="band" id="rband"></div><div class="dot" id="rdot"></div><div class="thr" id="rthr"></div></div>
-      <div class="scale"><span>0</span><span id="thrlab"></span><span>1</span></div>
+      <div class="scale"><span>0</span><span id="thrlab"></span><span>0.5</span></div>
       <div style="margin-top:10px" class="tag">Signal quality</div>
       <div class="meter" id="qm"><div class="band" id="qband" style="left:0"></div><div class="thr" id="qthr"></div></div>
       <div class="scale"><span>0</span><span id="qlab"></span><span>1</span></div>
       <dl class="kv" id="kv"></dl>
     </section>
     <section class="card">
-      <h2>What P6 saw</h2>
-      <p class="cap" style="margin-top:0">P6 risk after each 2.5-minute step. The shaded band is the uncertainty used by the alert, the dashed line is the alert threshold.</p>
+      <h2>What URM saw</h2>
+      <p class="cap" style="margin-top:0">URM risk after each 2.5-minute step: 35% from the CTG (P6 scores pooled by TAM) and 65% from parity. The shaded band is the uncertainty used by the alert, the dashed line is the alert threshold.</p>
       <canvas id="p6c" height="150"></canvas>
-      <div style="margin-top:8px" class="tag">Strongest drivers of the latest score (push toward higher risk, right)</div>
+      <div style="margin-top:8px" class="tag">Strongest drivers of the latest P6 window score (right means higher risk)</div>
       <div id="drivers"></div>
     </section>
   </div>
@@ -147,9 +154,10 @@ ul.notes li{margin:3px 0}
     <h2>What this does not show</h2>
     <ul class="notes">
       <li>Scenarios 1 to 4 are simulated signals from a simple generator. They show the stages work as designed, not how accurate they are on real abdominal recordings.</li>
-      <li>P6 is the frozen Phase 12.1 model. Its locked cross-validated AUROC is 0.69 (held-out 0.65). It has not been validated on this sensor set or any external cohort, and it is not a diagnostic.</li>
-      <li>The alert threshold (0.35) and the extra uncertainty term (0.05) are placeholders. The threshold comes from P6's in-sample scores. Neither is validated.</li>
-      <li>The three real recordings were picked from P6's in-sample scores to show a hit, a miss and a clear normal. They are not a performance estimate.</li>
+      <li>URM is the frozen model: P6 window scores pooled by TAM (35%) plus a parity model (65%). Parity comes from the admission record, not the sensors, and carries most of the score. Its cross-validated delivery AUROC is 0.73; it has not been validated on this sensor set or any external cohort, and it is not a diagnostic.</li>
+      <li>The operating point (0.2101) is URM's 80%-sensitivity threshold from canonical cross-validation. There it caught 86% of acidemic deliveries, with 38% specificity, 26% PPV and about one false alert per two patients. It favours catching cases, so false alerts are expected. URM's probabilities are poorly calibrated (slope about 2), so read the score against the threshold, not as a literal percentage.</li>
+      <li>The uncertainty margin is a policy choice. On the 547 recordings at delivery, the Phase 26 margin (0.05) leaves 61% of cases as \"cannot decide\"; the decided ones are more reliable (distress PPV 0.50, normal NPV 0.95) but distress then covers only 45% of acidemic cases. With no margin, 2% abstain and distress covers 80% (PPV 0.31). These figures are in-sample.</li>
+      <li>The final-fit URM was fitted on all 547 CTU-UHB patients, so on these real recordings its scores are in-sample. The three real recordings were also picked to show a hit, a miss and a clear normal. Neither is a performance estimate.</li>
       <li>Replay is as-if-live: the stages run on the full recording once, then this page hides the future. A live version needs a streaming separation stage.</li>
     </ul>
   </section>
@@ -159,7 +167,8 @@ ul.notes li{margin:3px 0}
 const MANIFEST = /*__MANIFEST__*/[];
 const INLINE = /*__INLINE__*/null;
 const cache = {};
-let S = null, idx = 0, timer = null;
+let S = null, idx = 0, timer = null, PAR = 0, MI = 2;
+const key = () => PAR+'_'+MI;
 const $ = id => document.getElementById(id);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const CH = ['--c0','--c1','--c2','--c3'];
@@ -194,42 +203,47 @@ const pretty = n => n.replace('raw:','').replace('severity:','').replace(/_/g,' 
 
 function render(){
   const snaps = S.snapshots, a = snaps[idx], now = a.t_min;
+  [...$('parity').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.p===PAR));
+  [...$('margin').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.m===MI));
   $('clock').textContent = 'Replay at ' + now.toFixed(1) + ' of ' + (S.dur_s/60).toFixed(0) + ' min';
   const pill = $('pill'); pill.className = 'pill ' + a.state; pill.textContent = pillText(a);
   $('amsg').textContent = a.message;
 
   const M = S.meta, off = a.reason==='signal_quality';
   $('riskm').classList.toggle('off', off);
-  const clamp = v => Math.max(0,Math.min(1,v));
+  const RMAX = 0.5, clamp = v => Math.max(0,Math.min(RMAX,v))/RMAX;
   $('rdot').style.left = (clamp(a.p)*100)+'%';
   $('rband').style.left = (clamp(a.p-M.z*a.sigma_eff)*100)+'%';
   $('rband').style.width = ((clamp(a.p+M.z*a.sigma_eff)-clamp(a.p-M.z*a.sigma_eff))*100)+'%';
-  $('rthr').style.left = (M.threshold*100)+'%';
-  $('thrlab').textContent = 'alert threshold ' + M.threshold.toFixed(2) + (off ? ' (risk not reported)' : '');
-  $('qband').style.width = (clamp(a.quality)*100)+'%';
+  $('rthr').style.left = (M.threshold/RMAX*100)+'%';
+  $('thrlab').textContent = 'operating point ' + M.threshold.toFixed(2) + (off ? ' (risk not reported)' : '');
+  $('qband').style.width = (Math.max(0,Math.min(1,a.quality))*100)+'%';
   $('qband').style.background = a.quality < M.q_min ? css('--warn') : css('--good');
   $('qband').style.opacity = .55;
   $('qthr').style.left = (M.q_min*100)+'%';
   $('qlab').textContent = 'minimum to judge ' + M.q_min.toFixed(2);
   $('kv').innerHTML = [
-    ['Risk', off ? 'not reported' : a.p.toFixed(2)+' ± '+(M.z*a.sigma_eff).toFixed(2)],
-    ['Model spread', a.sigma_model.toFixed(3)+' (5 frozen Huber folds)'],
+    ['URM risk', off ? 'not reported' : a.p.toFixed(3)+' ± '+(M.z*a.sigma_eff).toFixed(3)],
+    ['CTG part (TAM)', a.p_tam===null?'n/a':M.alpha+' × '+a.p_tam.toFixed(3)],
+    ['Parity part', a.p_parity===null?'n/a':(1-M.alpha).toFixed(2)+' × '+a.p_parity.toFixed(3)+' (parity '+PAR+')'],
+    ['First crossing', a.first_cross_min===null?'not yet reached '+M.threshold:'at '+a.first_cross_min.toFixed(1)+' min (Phase 26 "ever alerted" rule)'],
+    ['Model spread', a.sigma_model.toFixed(3)+' (5 frozen Huber folds) and a ± '+S.meta.margins[MI].toFixed(2)+' margin'],
     ['Signal quality', a.quality.toFixed(2)+' (worse of last 10 min and last 2 min)']
   ].map(r=>'<dt>'+r[0]+'</dt><dd class="mono">'+r[1]+'</dd>').join('');
 
-  drawP6(now); drawDrivers(a); drawRaw(now); drawHeat(now); drawFhr(now); drawEpochs(now);
+  drawP6(now); drawDrivers(S.drivers[idx]); drawRaw(now); drawHeat(now); drawFhr(now); drawEpochs(now);
 }
 
 function drawP6(now){
-  const {g,w,h} = setup($('p6c'),150), L=34,R=8,T=8,B=20, M=S.meta;
+  const {g,w,h} = setup($('p6c'),150), L=34,R=8,T=8,B=20, M=S.meta, YM=0.5;
   const x0=S.snapshots[0].t_min, x1=S.dur_s/60;
-  const X=t=>L+(t-x0)/(x1-x0)*(w-L-R), Y=v=>T+(1-v)*(h-T-B);
+  const X=t=>L+(t-x0)/(x1-x0)*(w-L-R), Y=v=>T+(1-Math.min(v,YM)/YM)*(h-T-B);
   g.strokeStyle=css('--line'); g.fillStyle=css('--muted'); g.lineWidth=1;
-  for (const v of [0,.25,.5,.75,1]){ g.beginPath(); g.moveTo(L,Y(v)); g.lineTo(w-R,Y(v)); g.stroke(); g.fillText(v.toFixed(2),2,Y(v)+4); }
+  for (const v of [0,.1,.2,.3,.4,.5]){ g.beginPath(); g.moveTo(L,Y(v)); g.lineTo(w-R,Y(v)); g.stroke(); g.fillText(v.toFixed(2),2,Y(v)+4); }
   for (let t=Math.ceil(x0/10)*10;t<=x1;t+=10) g.fillText(t+' min',Math.min(X(t)-14,w-R-34),h-4);
   const pts=S.snapshots.filter(s=>s.t_min<=now+1e-9);
   g.fillStyle=css('--accent'); g.globalAlpha=.2; g.beginPath();
-  pts.forEach((s,i)=>{const y=Y(Math.min(1,s.p+M.z*s.sigma_eff)); i?g.lineTo(X(s.t_min),y):g.moveTo(X(s.t_min),y)});
+  pts.forEach((s,i)=>{const y=Y(Math.min(YM,s.p+M.z*s.sigma_eff)); i?g.lineTo(X(s.t_min),y):g.moveTo(X(s.t_min),y)});
   [...pts].reverse().forEach(s=>g.lineTo(X(s.t_min),Y(Math.max(0,s.p-M.z*s.sigma_eff)))); g.closePath(); g.fill(); g.globalAlpha=1;
   g.strokeStyle=css('--ink'); g.setLineDash([5,4]); g.beginPath(); g.moveTo(L,Y(M.threshold)); g.lineTo(w-R,Y(M.threshold)); g.stroke(); g.setLineDash([]);
   line(g, pts.map(s=>[X(s.t_min),Y(s.p)]), css('--accent'), 2);
@@ -237,11 +251,11 @@ function drawP6(now){
     g.beginPath(); g.arc(X(s.t_min),Y(s.p),s.reason==='signal_quality'?4:3,0,7); g.fill(); });
 }
 
-function drawDrivers(a){
+function drawDrivers(drv){
   const el=$('drivers');
-  if (!a.drivers.length){ el.innerHTML='<p class="empty">No P6 score yet.</p>'; return; }
-  const mx=Math.max(...a.drivers.map(d=>Math.abs(d.c)),.01);
-  el.innerHTML=a.drivers.map(d=>{
+  if (!drv.length){ el.innerHTML='<p class="empty">No URM score yet.</p>'; return; }
+  const mx=Math.max(...drv.map(d=>Math.abs(d.c)),.01);
+  el.innerHTML=drv.map(d=>{
     const w=Math.abs(d.c)/mx*50, pos=d.c>=0;
     return '<div class="drv"><span>'+pretty(d.name)+'</span><span class="bar"><b style="left:'+(pos?50:50-w)+'%;width:'+w+'%;background:'+css(pos?'--bad':'--good')+'"></b></span><span class="mono">'+(d.c>0?'+':'')+d.c.toFixed(2)+'</span></div>';
   }).join('');
@@ -333,7 +347,9 @@ function drawEpochs(now){
 }
 
 async function pick(id){
-  stop(); S = await load(id);
+  stop(); S = await load(id); PAR = S.parity_default; S.snapshots = S.snaps[key()];
+  $('margin').innerHTML=S.meta.margins.map((m,i)=>'<button type="button" data-m="'+i+'" aria-pressed="false">'+(m===0?'none':'± '+m.toFixed(2))+(i===2?' (Phase 26 calibration)':'')+'</button>').join('');
+  $('parity').innerHTML=S.meta.parities.map(p=>'<button type="button" data-p="'+p+'" aria-pressed="false">'+p+(p===S.parity_default?' (recorded)':'')+'</button>').join('');
   [...$('tabs').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===id));
   $('blurb').innerHTML=(S.kind==='real'?'<span class="tag real">Real recording · sensor stages bypassed</span><br>':'<span class="tag">Simulated sensors</span><br>')+S.blurb;
   const sl=$('slider'); sl.min=0; sl.max=S.snapshots.length-1; idx=S.snapshots.length-1; sl.value=idx;
@@ -346,6 +362,8 @@ $('play').onclick=()=>{
   $('play').textContent='Pause';
   timer=setInterval(()=>{ idx++; $('slider').value=idx; render(); if (idx>=S.snapshots.length-1) stop(); }, 700);
 };
+$('parity').onclick=e=>{ const b=e.target.closest('button'); if(!b||!S) return; PAR=+b.dataset.p; S.snapshots=S.snaps[key()]; render(); };
+$('margin').onclick=e=>{ const b=e.target.closest('button'); if(!b||!S) return; MI=+b.dataset.m; S.snapshots=S.snaps[key()]; render(); };
 $('slider').oninput=e=>{ stop(); idx=+e.target.value; render(); };
 window.addEventListener('resize',()=>S&&render());
 (function init(){

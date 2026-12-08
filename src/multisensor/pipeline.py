@@ -15,7 +15,7 @@ from .figo_report import FigoReport, build_report
 from .quality import QualityConfig, select_channels
 from .separation import separate
 from .types import ChannelResult, MaternalReference, SelectionResult, SensorFrame
-from .uncertainty import Alert, UncertaintyConfig, decide
+from .uncertainty import AbstainReason, Alert, UncertaintyConfig, decide, missing_input_alert
 
 
 class Predictor(Protocol):
@@ -47,6 +47,33 @@ class P6Predictor:
         return self.last.probability, float(np.hypot(self.last.sigma, self.sigma_floor))
 
 
+class URMPredictor:
+    """The Unified Risk Model: P6 window scores -> TAM -> fused with parity (urm.py).
+
+    parity is an admission-record input, not a sensor measurement. Without it
+    the model is not run and the alert abstains (MISSING_INPUT).
+    sigma = sqrt(sigma_huber^2 + sigma_cal^2): sigma_huber is the spread over
+    the 5 frozen Huber fold models (tiny), sigma_cal the Phase 26 calibration
+    error of the URM (ECE ~0.04-0.06; see urm.py).
+    """
+
+    def __init__(self, parity: Optional[float] = None, sigma_cal: float = None, model=None):
+        from .urm import URM_CAL_SIGMA, URMModel
+        self.model = model or URMModel()
+        self.parity = parity
+        self.sigma_cal = URM_CAL_SIGMA if sigma_cal is None else sigma_cal
+        self.last = None
+        self.missing_input = "parity" if parity is None or not np.isfinite(float(parity)) else None
+
+    def predict(self, sel, report):
+        if self.missing_input:
+            return 0.5, 1.0
+        self.last = self.model.predict_stream(sel.fhr_4hz, sel.uc_4hz, self.parity)
+        if self.last is None:                     # < 20 min of usable signal
+            return 0.5, 1.0
+        return self.last.probability, float(np.hypot(self.last.sigma, self.sigma_cal))
+
+
 class PlaceholderFigoPredictor:
     """STAND-IN until the locked P6 model is wired to this input path.
 
@@ -70,22 +97,22 @@ class PipelineOutput:
     selection: SelectionResult
     report: FigoReport
     alert: Alert
-    p6: object = None                # P6Result when the P6 predictor was used
+    risk: object = None              # URMResult (or P6Result) when a model produced the score
 
     def summary(self) -> str:
         lines = [self.alert.message]
-        if self.p6 is not None:
-            from .p6 import STATE_NAMES
-            lines.append(f"P6 research state: {STATE_NAMES[self.p6.research_state]}; "
-                         f"top drivers: " + ", ".join(f"{n} ({c:+.2f})" for n, _, c in self.p6.drivers[:3]))
+        r = self.risk
+        if r is not None and hasattr(r, "p_tam"):
+            lines.append(f"URM {r.probability:.3f} = 0.35 x TAM {r.p_tam:.3f} + 0.65 x parity model {r.p_parity:.3f}; "
+                         f"top P6 drivers: " + ", ".join(f"{n} ({c:+.2f})" for n, _, c in r.drivers[:3]))
         lines += ["", "FIGO findings and signal status per epoch:", self.report.to_text()]
         return "\n".join(lines)
 
 
-def default_predictor() -> Predictor:
-    """P6 when its frozen artifacts are present, otherwise the FIGO stand-in."""
+def default_predictor(parity: Optional[float] = None) -> Predictor:
+    """URM when its frozen artifacts are present, otherwise the FIGO stand-in."""
     try:
-        return P6Predictor()
+        return URMPredictor(parity)
     except Exception:                         # artifacts missing / unreadable
         return PlaceholderFigoPredictor()
 
@@ -102,10 +129,10 @@ def alert_quality(sel: SelectionResult) -> float:
     return float(min(q[-EPOCH_SAMPLES:].mean(), q[-480:].mean()))
 
 
-def run(frame: SensorFrame, predictor: Optional[Predictor] = None,
+def run(frame: SensorFrame, predictor: Optional[Predictor] = None, parity: Optional[float] = None,
         quality_cfg: QualityConfig = QualityConfig(),
         unc_cfg: UncertaintyConfig = UncertaintyConfig()) -> PipelineOutput:
-    predictor = predictor or default_predictor()
+    predictor = predictor or default_predictor(parity)
     mref, results = separate(frame)
     sel = select_channels(results, frame.uc, frame.uc_fs, frame.duration_s, quality_cfg)
     report = build_report(sel)
@@ -113,5 +140,8 @@ def run(frame: SensorFrame, predictor: Optional[Predictor] = None,
     p, sigma = predictor.predict(sel, report)
     # alert quality = quality over the same trailing epoch the finding comes from
     q = alert_quality(sel)
+    missing = getattr(predictor, "missing_input", None)
     alert = decide(p, sigma, q, unc_cfg)
+    if missing and alert.reason != AbstainReason.SIGNAL_QUALITY:
+        alert = missing_input_alert(missing, q)
     return PipelineOutput(mref, results, sel, report, alert, getattr(predictor, 'last', None))

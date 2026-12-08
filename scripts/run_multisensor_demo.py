@@ -17,6 +17,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--minutes", type=float, default=30)
     ap.add_argument("--no-faults", action="store_true")
+    ap.add_argument("--parity", type=int, default=0, help="admission-record parity, an input to the URM")
     ap.add_argument("--reference", choices=["ecg", "ppg"], default="ecg")
     a = ap.parse_args()
 
@@ -32,7 +33,7 @@ def main():
     if problems:
         sys.exit("frame invalid: " + "; ".join(problems))
 
-    out = run(frame)
+    out = run(frame, parity=a.parity)
     sel = out.selection
     print(f"maternal reference: {len(out.maternal.beat_times_s)} beats, quality {out.maternal.quality:.2f}")
     print(f"channel switches: {sel.n_switches}")
