@@ -131,9 +131,14 @@ def alert_quality(sel: SelectionResult) -> float:
 
 def run(frame: SensorFrame, predictor: Optional[Predictor] = None, parity: Optional[float] = None,
         quality_cfg: QualityConfig = QualityConfig(),
-        unc_cfg: UncertaintyConfig = UncertaintyConfig()) -> PipelineOutput:
+        unc_cfg: UncertaintyConfig = UncertaintyConfig(), streaming: bool = False) -> PipelineOutput:
+    """`streaming=True` runs stage 1 through the causal overlap-and-commit separator."""
     predictor = predictor or default_predictor(parity)
-    mref, results = separate(frame)
+    if streaming:
+        from .streaming import separate_streaming
+        mref, results = separate_streaming(frame)
+    else:
+        mref, results = separate(frame)
     sel = select_channels(results, frame.uc, frame.uc_fs, frame.duration_s, quality_cfg)
     report = build_report(sel)
 

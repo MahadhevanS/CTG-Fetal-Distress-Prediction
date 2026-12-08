@@ -78,4 +78,25 @@ yields UNRELIABLE epochs and an INDETERMINATE(signal) alert rather than "normal"
 2. Collect/obtain real abdominal + maternal-reference recordings (e.g. PhysioNet NI-FECG
    datasets for the separation stage) and re-fit the stage 1–2 constants.
 3. Choose the uncertainty margin and `q_min` from an abstention-vs-error curve on held-out data.
-4. Streaming/causal version of stage 1.
+4. ~~Streaming/causal version of stage 1~~ done: see "Streaming separation" below.
+
+
+## Streaming separation (`streaming.py`)
+
+`StreamingSeparator` runs the unchanged offline separator on short overlapping contexts and
+commits only the settled span (overlap-and-commit): a context is
+`[ctx_start, c_end + hop + guard)`, only `[c_end, c_end + hop)` is kept, and committed output is never
+revised. Defaults: hop 5 s, guard 8 s, left margin 8 s, so **latency is 13 s**. `ctx_start` is on the
+10 s block grid so the adaptive thresholds align with the offline run. The reference-to-channel lag is
+a running median. `flush()` commits the tail with a one-sided context. `pipeline.run(..., streaming=True)`
+and `separate_streaming(frame)` are drop-in replacements for the offline path.
+
+Checked in `tests/multisensor/test_streaming.py`: on clean simulated recordings it reproduces the
+offline output (same beat counts, FHR mean difference below 0.5 bpm in the test, 0.0-0.06 bpm observed);
+under motion/dropout faults and decelerations it tracks truth and sees a dead channel as dead;
+output is invariant to chunk size; and output committed so far is unchanged when the future samples
+are removed (causality). Speed on this machine: about 1.8 s for 300 s of 5 channels at 250 Hz.
+
+Limits: simulated data only (as for the offline stage); a fault is visible only after its context is
+processed (the latency); the guard is sized for fetal and maternal rates in the usual range, so very slow
+maternal rhythms (< 40 bpm, outside the accepted range anyway) would need a longer guard.

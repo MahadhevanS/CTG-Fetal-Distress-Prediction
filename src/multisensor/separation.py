@@ -24,7 +24,7 @@ Limitations (initial version, offline):
   * Tuned on synthetic data only. Constants need re-fitting on real
     recordings once the hardware exists.
 """
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 from scipy.signal import butter, find_peaks, sosfiltfilt
@@ -177,15 +177,23 @@ def _repair_missed_beats(beats: np.ndarray) -> np.ndarray:
     return np.array(out)
 
 
+def estimate_channel_lag(x: np.ndarray, kind: SensorKind, fs: float, mref: MaternalReference) -> float:
+    """Reference -> channel delay (s), the same estimate `separate_channel` uses."""
+    band = (8.0, 45.0) if kind == SensorKind.ELECTRODE else (4.0, 30.0)
+    xf = _bandpass(np.asarray(x, float), fs, *band)
+    return _estimate_lag(_smooth(xf ** 2, 0.03 * fs), mref.beat_times_s, fs)
+
+
 def separate_channel(x: np.ndarray, name: str, kind: SensorKind, fs: float,
-                     mref: MaternalReference) -> ChannelResult:
+                     mref: MaternalReference, lag_s: Optional[float] = None) -> ChannelResult:
+    """`lag_s` overrides the lag estimate (the streaming separator holds a running median)."""
     dur = len(x) / fs
     n_out = int(dur * OUT_FS)
     band = (8.0, 45.0) if kind == SensorKind.ELECTRODE else (4.0, 30.0)
     xf = _bandpass(np.asarray(x, float), fs, *band)
 
     env0 = _smooth(xf ** 2, 0.03 * fs)
-    lag = _estimate_lag(env0, mref.beat_times_s, fs)
+    lag = _estimate_lag(env0, mref.beat_times_s, fs) if lag_s is None else float(lag_s)
     mbeats = mref.beat_times_s + lag
 
     r = subtract_maternal(xf, mbeats, fs)
