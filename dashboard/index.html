@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live CTG Monitor</title>
+<style>
+  :root{
+    --bg:#f4f6fa; --card:#fff; --line:#dfe5ee; --ink:#1b2a41; --ink2:#55627a; --ink3:#8793a8;
+    --blue:#2d5a96; --blue2:#86aedb; --blue3:#d6e4f5; --fhr:#1f4e8c; --uc:#3f8aa0;
+    --red:#b23a48; --redbg:#fbe9eb; --green:#2e7d4f; --greenbg:#e5f3ea; --amber:#a9741a; --amberbg:#fbf0dc;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+  header h1{font-size:15px;margin:0 10px 0 0;display:flex;align-items:center;gap:7px;color:var(--blue)}
+  select,button{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer}
+  button:hover,select:hover{border-color:var(--blue2)}
+  button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+  button.soft{background:var(--blue3);border-color:var(--blue3)}
+  .sp{flex:1}
+  .status{display:flex;align-items:center;gap:6px;font-weight:600;font-size:12px;letter-spacing:.02em}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ink3)}
+  .dot.live{background:var(--red);animation:pulse 1s infinite}.dot.done{background:var(--blue)}
+  @keyframes pulse{50%{opacity:.35}}
+  .elapsed{background:var(--blue3);border-radius:6px;padding:5px 10px;font-weight:600;color:var(--blue)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;padding:12px 14px}
+  @media(max-width:1000px){main{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .card h2{margin:0 0 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2);font-weight:700}
+  .col{display:flex;flex-direction:column;gap:12px;min-width:0}
+  .chead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .chead h2{margin:0}.legend{display:flex;gap:10px;color:var(--ink2);font-size:11px;margin-left:auto;align-items:center}
+  .sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  .seg button{border:0;border-radius:0;padding:3px 10px;font-size:12px}
+  .seg button.on{background:var(--blue3);font-weight:600}
+  canvas{width:100%;display:block}
+  #ctg{height:420px}#risk{height:190px}
+  .bigrow{display:flex;gap:12px;align-items:flex-end}
+  .big{font-size:34px;font-weight:700;letter-spacing:-.02em;line-height:1}
+  .sub{font-size:11px;color:var(--ink2);line-height:1.45}
+  .pill{margin-left:auto;font-size:11px;font-weight:700;padding:3px 12px;border-radius:12px;background:var(--redbg);color:var(--red)}
+  .pill.ok{background:var(--greenbg);color:var(--green)}.pill.wait{background:#eceff4;color:var(--ink2)}
+  .bar{position:relative;height:9px;border-radius:5px;background:#e8edf5;margin:24px 0 10px}
+  .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--ink3)}
+  .bar.hot i{background:#c07080}
+  .bar b{position:absolute;top:-5px;width:2px;height:19px;background:var(--ink)}
+  .bar em{position:absolute;top:-17px;transform:translateX(-50%);font-size:10px;font-style:normal;color:var(--ink2)}
+  dl{display:grid;grid-template-columns:100px 1fr;gap:3px 6px;margin:0;font-size:12px}
+  dt{color:var(--ink2)}dd{margin:0}
+  .split{display:flex;height:16px;border-radius:3px;overflow:hidden;margin:5px 0 8px;font-size:10px;color:#fff}
+  .split span{display:flex;align-items:center;justify-content:center;white-space:nowrap}
+  .drv{display:grid;grid-template-columns:136px 36px 1fr 84px;align-items:center;gap:6px;padding:2.5px 0;font-size:12px}
+  .drv .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .zb{position:relative;height:9px;background:#eef1f6;border-radius:5px}
+  .zb i{position:absolute;top:0;bottom:0;border-radius:5px}
+  .zb u{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--ink3)}
+  .worse{color:var(--red);font-size:10px;white-space:nowrap}.drv>span:last-child{white-space:nowrap}
+  ul{margin:6px 0 0;padding-left:16px;color:var(--ink2);font-size:11.5px}
+  .ev{display:flex;gap:8px;align-items:center;padding:3px 0;font-size:12px}
+  .tag{font-size:11px;font-weight:600;padding:1px 9px;border-radius:10px;background:var(--redbg);color:var(--red)}
+  .tag.ok{background:var(--greenbg);color:var(--green)}.tag.info{background:var(--blue3);color:var(--blue)}
+  .hz{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}
+  .hz div{border:1px solid var(--line);border-radius:8px;padding:5px 2px;text-align:center}
+  .hz small{display:block;font-size:10px;color:var(--ink2)}
+  .hz strong{display:block;font-size:16px;margin:1px 0 3px}
+  .hz .tag{font-size:10px;padding:1px 8px}
+  .facts{font-size:12px;line-height:1.7;margin-top:6px}.facts span{color:var(--ink2)}
+  footer{margin:0 14px 18px;font-size:11px;color:var(--ink2);padding:8px 12px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+  .hidden{opacity:.45}
+  #err{margin:14px;padding:10px 12px;border:1px solid var(--red);border-radius:8px;background:var(--redbg);display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M6 13h3l2-5 3 9 2-4h2"/></svg>Live CTG Monitor</h1>
+  <select id="rec" aria-label="Record"></select>
+  <button id="rand">Random</button>
+  <button id="play" class="primary">Replay</button>
+  <button id="restart">Restart</button>
+  <button id="skip" class="soft">Skip to end</button>
+  <label style="color:var(--ink2)">Speed
+    <select id="speed"><option value="1">1×</option><option value="10">10×</option><option value="30">30×</option><option value="60">60×</option><option value="120" selected>120×</option><option value="300">300×</option></select></label>
+  <span class="sp"></span>
+  <span class="status"><span class="dot" id="dot"></span><span id="stat">READY</span></span>
+  <span class="elapsed" id="elapsed">Elapsed 00:00</span>
+</header>
+<div id="err"></div>
+<main>
+  <div class="col">
+    <div class="card">
+      <div class="chead"><h2>CTG · FHR, uterine activity and model attention</h2>
+        <div class="legend"><span><i class="sw" style="background:#dbe7f6"></i>Normal FHR 110–160</span><span><i class="sw" style="background:#e3ecf7;border:1px solid #c5d6ec"></i>Latest 20-min window</span>
+          <span class="seg" id="viewseg"><button data-v="30">30 min</button><button data-v="0" class="on">Whole</button></span></div></div>
+      <canvas id="ctg"></canvas>
+    </div>
+    <div class="card">
+      <div class="chead"><h2>Risk index &amp; FIGO-style state over time</h2>
+        <div class="legend"><span><i class="sw" style="background:var(--blue)"></i>URM index</span><span><i class="sw" style="background:var(--blue2)"></i>Signal model (TAM)</span><span style="color:var(--red)">- - threshold</span>
+          <span id="slegend"></span></div></div>
+      <canvas id="risk"></canvas>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card">
+      <h2 id="rtitle" style="display:flex;align-items:center">Risk status <span class="pill wait" id="pill">COLLECTING</span></h2>
+      <div class="bigrow"><div class="big" id="score">—</div><div class="sub" id="scoresub"></div></div>
+      <div class="bar" id="bar"><i id="barfill" style="width:0"></i><b id="barthr"></b><em id="barthrl"></em></div>
+      <dl><dt>State</dt><dd id="state">—</dd><dt>Windows</dt><dd id="wins">—</dd><dt>Trend (10 min)</dt><dd id="trend">—</dd></dl>
+    </div>
+    <div class="card">
+      <h2>Key drivers (latest window)</h2>
+      <div class="sub" id="decomp">Needs a first 20-minute window.</div>
+      <div class="split" id="split"></div>
+      <div id="drivers"></div>
+      <ul><li id="attn">—</li></ul>
+    </div>
+    <div class="card"><h2>Events</h2><div id="events" class="sub">No events yet.</div></div>
+    <div class="card" id="hzcard"><h2>Horizon-wise predictions</h2>
+      <div class="hz" id="hz"></div><div id="outcome" class="sub">Outcome and horizons stay hidden until delivery.</div><div class="facts" id="facts"></div></div>
+  </div>
+</main>
+<footer><b>Research prototype — not a medical device.</b> Replay of recorded CTU-UHB labours through the locked URM (0.35·TAM + 0.65·parity model; alert at running score ≥ <span id="thr">0.2101</span>). Only signal available at the clock time is used and the outcome stays hidden until delivery. The index is a ranking score, not a calibrated probability, and is sensitive to signal noise. CTU-UHB scores come from artifacts fitted on these same patients, so they are in-sample. The 5-state label is a research deterioration state, not a FIGO category.</footer>
+
+<script>
+const INLINE = /*__INLINE_DATA__*/null;
+const $ = id => document.getElementById(id);
+const STATE_COL = ["#d6e4f5","#b3cdea","#86aedb","#4f7fbd","#2d5a96"];
+const STATE_NAME = ["S0 Stable","S1 Emerging abnormality","S2 Persistent abnormality","S3 Progressive deterioration","S4 Severely abnormal"];
+const CORE = [["baseline","Baseline FHR"],["stv","STV"],["ltv","LTV"],["accels","Accelerations"],["decel_early","Early decelerations"],["decel_late","Late decelerations"],["decel_variable","Variable decelerations"],["decel_prolonged","Prolonged decels"]];
+const DECEL = new Set(["decel_early","decel_late","decel_variable","decel_prolonged"]);
+let index = [], rec = null, clock = 0, playing = false, last = 0, view = 0, cache = {};
+
+const mmss = m => { const s = Math.round(m*60); return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0"); };
+const fmt = (v,d=3) => v==null ? "—" : v.toFixed(d);
+
+async function loadRecord(id){
+  if (INLINE) return INLINE.records[id];
+  if (cache[id]) return cache[id];
+  const r = await fetch(`data/${id}.json`); if(!r.ok) throw new Error("missing data/"+id+".json");
+  return cache[id] = await r.json();
+}
+async function init(){
+  try{
+    index = INLINE ? INLINE.index : await (await fetch("data/index.json")).json();
+  }catch(e){
+    $("err").style.display="block";
+    $("err").innerHTML = "Could not load <code>data/index.json</code>. Run <code>python dashboard/build_data.py</code> and open this page through a local server: <code>cd dashboard &amp;&amp; python -m http.server</code>.";
+    return;
+  }
+  $("rec").innerHTML = index.map(r=>`<option value="${r.id}">Record ${r.id}</option>`).join("");
+  const q = new URLSearchParams(location.search).get("record");
+  await select(q && index.some(r=>r.id===q) ? q : (index.find(r=>r.id==="1002")||index[0]).id, true);
+}
+async function select(id, auto){
+  $("rec").value = id; rec = await loadRecord(id); clock = 0; playing = false;
+  $("thr").textContent = rec.threshold.toFixed(4);
+  if (auto !== false) play(true); else draw();
+}
+function play(fromStart){ if (fromStart) clock = 0; if (clock >= rec.dur_min) clock = 0; playing = true; last = performance.now(); $("play").textContent="Pause"; requestAnimationFrame(tick); }
+function pause(){ playing = false; $("play").textContent="Replay"; }
+function tick(now){
+  if(!playing) return;
+  const sp = +$("speed").value; clock += (now-last)/1000*sp/60; last = now;
+  if (clock >= rec.dur_min){ clock = rec.dur_min; pause(); }
+  draw(); if (playing) requestAnimationFrame(tick);
+}
+
+// ---------- derived state at clock time (causal: only windows that have ended) ----------
+function snap(){
+  const t = clock, W = rec.windows.filter(w=>w.t <= t + 1e-9);
+  const delivered = t >= rec.dur_min - 1e-9;
+  return {t, W, delivered, cur: W[W.length-1] || null};
+}
+function attention(W){
+  const e = W.map(w=>w.logit), m = Math.max(...e), ex = e.map(v=>Math.exp(v-m)), s = ex.reduce((a,b)=>a+b,0);
+  return ex.map(v=>v/s);
+}
+
+// ---------- canvas helpers ----------
+function setup(cv){ const r = cv.getBoundingClientRect(), d = devicePixelRatio||1;
+  if (cv.width !== Math.round(r.width*d) || cv.height !== Math.round(r.height*d)){ cv.width = Math.round(r.width*d); cv.height = Math.round(r.height*d); }
+  const c = cv.getContext("2d"); c.setTransform(d,0,0,d,0,0); c.clearRect(0,0,r.width,r.height); return [c, r.width, r.height]; }
+function line(c,pts,col,w,dash){ c.beginPath(); let pen=false;
+  for(const p of pts){ if(p==null){pen=false;continue} if(!pen){c.moveTo(p[0],p[1]);pen=true}else c.lineTo(p[0],p[1]) }
+  c.strokeStyle=col; c.lineWidth=w; c.setLineDash(dash||[]); c.stroke(); c.setLineDash([]); }
+
+function drawCTG(S){
+  const [c,W,H] = setup($("ctg")); const L=44,R=10,T=8,B=30, pw=W-L-R;
+  const span = view===0 ? 60 : 30, t1 = view===0 ? 60 : Math.max(30, S.t), t0 = t1 - span;
+  const X = m => L + (m-t0)/span*pw;
+  const avail=H-T-B, aH=46, fT=T, fB=T+(avail-aH-20)*0.60, uT=fB+14, uB=H-B-aH-6, aT=uB+6, aB=H-B;
+  const yF = v => fT + (210-v)/150*(fB-fT), yU = v => uB - v/100*(uB-uT);
+  // normal band + latest window
+  c.fillStyle="#e1ebf7"; c.fillRect(L,yF(160),pw,yF(110)-yF(160));
+  if (S.cur){ c.fillStyle="rgba(120,160,215,.16)"; const a=Math.max(t0,S.t-20); c.fillRect(X(a),fT,X(S.t)-X(a),aB-fT); }
+  // grid
+  c.font="10px system-ui"; c.fillStyle="#6b778c"; c.textAlign="right";
+  for(let v=60; v<=210; v+=10){ c.strokeStyle = v%30===0 ? "#cfd8e6" : "#edf1f6"; c.lineWidth=1; c.beginPath(); c.moveTo(L,yF(v)); c.lineTo(L+pw,yF(v)); c.stroke(); if(v%30===0) c.fillText(v,L-5,yF(v)+3); }
+  for(let v=0; v<=100; v+=25){ c.strokeStyle="#edf1f6"; c.beginPath(); c.moveTo(L,yU(v)); c.lineTo(L+pw,yU(v)); c.stroke(); if(v%50===0) c.fillText(v,L-5,yU(v)+3); }
+  c.textAlign="center";
+  for(let m=Math.ceil(t0); m<=t1; m++){ const maj = m%10===0, x=X(m); c.strokeStyle= maj?"#cfd8e6":"#f1f4f8"; c.beginPath(); c.moveTo(x,fT); c.lineTo(x,aB); c.stroke(); if(maj) c.fillText(m,x,H-16); }
+  c.save(); c.translate(11,(fT+fB)/2); c.rotate(-Math.PI/2); c.textAlign="center"; c.fillText("FHR (bpm)",0,0); c.restore();
+  c.save(); c.translate(11,(uT+uB)/2); c.rotate(-Math.PI/2); c.fillText("UC",0,0); c.restore();
+  c.textAlign="center"; c.fillText("Elapsed recording time (min)", L+pw/2, H-3);
+  c.strokeStyle="#cfd8e6"; c.strokeRect(L,fT,pw,fB-fT); c.strokeRect(L,uT,pw,uB-uT);
+  // signals up to the clock
+  const n = Math.min(rec.fhr.length, Math.floor(S.t*60)+1);
+  const i0 = Math.max(0, Math.floor(t0*60));
+  c.save(); c.beginPath(); c.rect(L,fT,pw,uB-fT); c.clip();
+  line(c, rec.fhr.slice(i0,n).map((v,i)=> v==null?null:[X((i0+i)/60), yF(v)]), "#1f4e8c", 1.3);
+  line(c, rec.uc.slice(i0,n).map((v,i)=> v==null?null:[X((i0+i)/60), yU(Math.min(v,100))]), "#3f8aa0", 1.2);
+  c.restore();
+  if (S.delivered){ const x=X(rec.dur_min); c.strokeStyle="#b23a48"; c.setLineDash([4,3]); c.beginPath(); c.moveTo(x,fT); c.lineTo(x,aB); c.stroke(); c.setLineDash([]); c.fillStyle="#b23a48"; c.textAlign="right"; c.fillText("delivery",x-4,fT+12); }
+  else if (S.t>=t0){ const x=X(S.t); c.strokeStyle="#6b778c"; c.beginPath(); c.moveTo(x,fT); c.lineTo(x,aB); c.stroke(); }
+  // attention strip
+  c.strokeStyle="#cfd8e6"; c.strokeRect(L,aT,pw,aB-aT); c.fillStyle="#6b778c"; c.textAlign="left"; c.font="9px system-ui"; c.fillText("Model attention per analysed window",L+4,aT+10);
+  if (S.W.length){ const a = attention(S.W), mx = Math.max(...a);
+    S.W.forEach((w,i)=>{ const h = (a[i]/mx)*(aB-aT-14), x = X(w.t-2.5), ww = X(w.t)-X(w.t-2.5)-1; if(x+ww<L||x>L+pw) return;
+      c.fillStyle = i===S.W.length-1 ? "#2d5a96" : "#9bb9de"; c.fillRect(x,aB-h-1,ww,h); }); }
+}
+
+function drawRisk(S){
+  const [c,W,H] = setup($("risk")); const L=44,R=10,T=8,B=34, pw=W-L-R, sH=14;
+  const X = m => L + m/60*pw;
+  const ymax = Math.max(0.3, ...rec.windows.map(w=>Math.max(w.urm,w.p_tam)))*1.08, yb = H-B-sH-6;
+  const Y = v => T + (1-v/ymax)*(yb-T);
+  const thr = rec.threshold;
+  c.fillStyle="rgba(178,58,72,.05)"; c.fillRect(L,T,pw,Y(thr)-T);
+  c.font="10px system-ui"; c.textAlign="right"; c.fillStyle="#6b778c";
+  for(let k=0;k<=4;k++){ const v=ymax*k/4; c.strokeStyle="#edf1f6"; c.beginPath(); c.moveTo(L,Y(v)); c.lineTo(L+pw,Y(v)); c.stroke(); c.fillText(v.toFixed(2),L-5,Y(v)+3); }
+  c.textAlign="center"; for(let m=0;m<=60;m+=10){ c.strokeStyle="#edf1f6"; c.beginPath(); c.moveTo(X(m),T); c.lineTo(X(m),yb+sH+6); c.stroke(); c.fillText(m,X(m),H-16); }
+  c.fillText("Elapsed recording time (min)",L+pw/2,H-3); c.textAlign="right"; c.fillText("state",L-5,yb+sH/2+9);
+  line(c,[[L,Y(thr)],[L+pw,Y(thr)]],"#b23a48",1.2,[5,4]);
+  const Wn = S.W;
+  line(c, Wn.map(w=>[X(w.t),Y(w.p_tam)]), "#86aedb", 1.6, [2,3]);
+  line(c, Wn.map(w=>[X(w.t),Y(w.urm)]), "#2d5a96", 2);
+  Wn.forEach((w,i)=>{ c.beginPath(); c.arc(X(w.t),Y(w.urm),i===Wn.length-1?5:2.8,0,7);
+    if(i===Wn.length-1){ c.fillStyle="#fff"; c.fill(); c.strokeStyle="#2d5a96"; c.lineWidth=2; c.stroke(); } else { c.fillStyle = w.urm>=thr ? "#c4566a" : "#2d5a96"; c.fill(); }
+    c.fillStyle=STATE_COL[w.state]; c.fillRect(X(w.t-2.5)+0.5, yb+4, X(w.t)-X(w.t-2.5)-1, sH); });
+  c.strokeStyle="#cfd8e6"; c.strokeRect(L,T,pw,yb-T);
+}
+
+function drawPanel(S){
+  const cur=S.cur, W=S.W, thr=rec.threshold;
+  $("elapsed").textContent = S.delivered ? `Elapsed ${mmss(S.t)} / delivered` : `Elapsed ${mmss(S.t)}`;
+  $("dot").className = "dot " + (playing ? "live" : S.delivered ? "done" : ""); $("stat").textContent = S.delivered ? "DELIVERED" : playing ? "REPLAYING" : S.t===0 ? "READY" : "PAUSED";
+  $("rtitle").firstChild.textContent = `Record ${rec.id} · Risk status `;
+  const pill = $("pill");
+  if(!cur){ pill.className="pill wait"; pill.textContent="COLLECTING"; $("score").textContent="—"; $("scoresub").innerHTML="First score after 20 min of signal"; $("barfill").style.width="0"; $("state").textContent="—"; $("wins").textContent="0 of "+rec.windows.length+" analysed"; $("trend").textContent="—"; }
+  else {
+    const latched = W.some(w=>w.urm>=thr), al = cur.urm >= thr;      // alert latches on the first crossing (report §4.6)
+    pill.className = "pill " + (latched?"":"ok"); pill.textContent = latched ? "ALERT" : "NO ALERT";
+    const prev = W.length>1 ? W[W.length-2].urm : null;
+    $("score").textContent = cur.urm.toFixed(3);
+    $("scoresub").innerHTML = `threshold ${thr.toFixed(4)}<br>updated ${mmss(cur.t)}<br>Δ last window ${prev==null?"—":(cur.urm-prev>=0?"+":"")+(cur.urm-prev).toFixed(3)}${latched&&!al?'<br><span style="color:var(--amber)">alert latched; score now below threshold</span>':""}`;
+    const mx=0.6; $("bar").className="bar "+(al?"hot":""); $("barfill").style.width = Math.min(100,cur.urm/mx*100)+"%";
+    $("barthr").style.left = thr/mx*100+"%"; $("barthrl").style.left = thr/mx*100+"%"; $("barthrl").textContent="threshold";
+    $("state").innerHTML = `<b>${STATE_NAME[cur.state].split(" ")[0]}</b> ${STATE_NAME[cur.state].slice(3)}`;
+    $("wins").textContent = `${W.length} of ${rec.windows.length} analysed`;
+    const ref = W.filter(w=>w.t <= cur.t-10+1e-9).pop();
+    if(ref){ const d=cur.urm-ref.urm; $("trend").innerHTML = Math.abs(d)<0.01 ? `<b>steady</b> ▬ (${d>=0?"+":""}${d.toFixed(3)})` : d>0 ? `<b>rising</b> ▲ (+${d.toFixed(3)})` : `<b>falling</b> ▼ (${d.toFixed(3)})`; } else $("trend").textContent="—";
+  }
+  // drivers
+  if(cur){
+    const a=rec.alpha, s=a*cur.p_tam, p=(1-a)*rec.p_par, tot=s+p;
+    $("decomp").innerHTML = `Score = signal model ${s.toFixed(3)} + parity ${p.toFixed(3)}`;
+    $("split").innerHTML = `<span style="background:#4f7fbd;width:${s/tot*100}%">Signal ${Math.round(s/tot*100)}%</span><span style="background:#a9c3e4;color:#1b2a41;width:${p/tot*100}%">Parity ${Math.round(p/tot*100)}%</span>`;
+    const rows = CORE.map(([k,nm])=>({k,nm,v:cur.d[k][0],z:cur.d[k][1],c:cur.d[k][2]})).sort((x,y)=>Math.abs(y.c)-Math.abs(x.c)).slice(0,6);
+    $("drivers").innerHTML = rows.map(r=>{ const w=Math.min(1,Math.abs(r.z)/4)*50;
+      return `<div class="drv"><span class="nm" title="${r.nm}">${r.nm}</span><b>${r.v.toFixed(1)}</b><span class="zb"><u></u><i style="${r.z>=0?`left:50%`:`right:50%`};width:${w}%;background:${r.z>=0?"#5b8ccb":"#d5b98a"}"></i></span><span>${r.z>=0?"+":""}${r.z.toFixed(1)} ${r.z>=0?"▲":"▼"}${DECEL.has(r.k)&&r.z>0?' <span class="worse">worse</span>':""}</span></div>`; }).join("");
+    const a2=attention(W), k=Math.min(3,W.length), share=a2.slice(-k).reduce((x,y)=>x+y,0), pk=W[a2.indexOf(Math.max(...a2))];
+    $("attn").innerHTML = `Model attention: last ${k} window(s) = <b>${Math.round(share*100)}%</b> (peak at ${mmss(pk.t)}). z = deviation vs. training population. Arrows show direction only; “worse” is shown only for deceleration counts.`;
+  } else { $("decomp").textContent="Needs a first 20-minute window."; $("split").innerHTML=""; $("drivers").innerHTML=""; $("attn").textContent="—"; }
+  // events
+  const ev=[]; const first = W.find(w=>w.urm>=thr);
+  if(first) ev.push(`<div class="ev"><span class="tag">Alert</span>raised ${mmss(first.t)} · ${first.urm.toFixed(3)}</div>`);
+  if(S.delivered) ev.push(`<div class="ev"><span class="tag info">Delivered</span>${mmss(rec.dur_min)}</div>`);
+  $("events").innerHTML = ev.join("") || "No events yet.";
+  // horizons
+  const hz=[["At delivery",0],["10 min before",10],["20 min before",20],["30 min before",30]];
+  if(S.delivered){
+    $("hz").className="hz"; $("hz").innerHTML = hz.map(([l,h])=>{ const w=rec.windows.filter(w=>w.t<=rec.dur_min-h+1e-9).pop();
+      return `<div><small>${l}</small><strong>${w?w.urm.toFixed(3):"—"}</strong>${w?`<span class="tag ${w.urm>=thr?"":"ok"}">${w.urm>=thr?"Alert":"No alert"}</span>`:`<span class="sub">no data</span>`}</div>`; }).join("");
+    const m=rec.meta, fa=rec.first_alert_min, lead=fa==null?null:rec.dur_min-fa, pos=rec.y===1;
+    const kind = fa!=null ? (pos?"True positive":"False alert") : (pos?"Missed case":"True negative");
+    $("outcome").innerHTML = `${fa==null?"No alert raised":`First alert: <b>${Math.round(lead)} min before delivery</b>`} · Outcome: cord pH ${pos?"≤":">"} 7.15 → <span class="tag ${(fa!=null)===pos?"info":""}">${kind}</span>`;
+    $("facts").innerHTML = `<span>Cord pH / BD</span> <b>${m.ph.toFixed(2)}</b> / ${m.bde==null?"—":m.bde.toFixed(1)}<br><span>Apgar 1 / 5</span> ${m.apgar1??"—"} / ${m.apgar5??"—"}<br><span>Parity · gest.</span> ${m.parity??"—"} · ${m.gest??"—"} wk · ${m.deliv===2?"Cesarean":"Vaginal"}`;
+  } else {
+    $("hz").className="hz hidden"; $("hz").innerHTML = hz.map(([l])=>`<div><small>${l}</small><strong>—</strong></div>`).join("");
+    $("outcome").textContent="Outcome and horizons stay hidden until delivery."; $("facts").innerHTML="";
+  }
+}
+function draw(){ if(!rec) return; const S=snap(); drawCTG(S); drawRisk(S); drawPanel(S); }
+
+// ---------- wiring ----------
+$("slegend").innerHTML = STATE_COL.map((c,i)=>`<span title="${STATE_NAME[i]}"><i class="sw" style="background:${c}"></i>S${i}</span>`).join(" ");
+$("play").onclick = ()=> playing ? pause() : play(false);
+$("restart").onclick = ()=> play(true);
+$("skip").onclick = ()=>{ clock = rec.dur_min; pause(); draw(); };
+$("rand").onclick = ()=>{ const r = index[Math.floor(Math.random()*index.length)]; select(r.id,true); };
+$("rec").onchange = e => select(e.target.value,true);
+$("speed").onchange = ()=>{ last = performance.now(); };
+document.querySelectorAll("#viewseg button").forEach(b=> b.onclick = ()=>{ view=+b.dataset.v; document.querySelectorAll("#viewseg button").forEach(x=>x.classList.toggle("on",x===b)); draw(); });
+addEventListener("resize", draw);
+init();
+</script>
+</body>
+</html>
