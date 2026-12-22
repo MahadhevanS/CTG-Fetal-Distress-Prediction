@@ -52,7 +52,9 @@ def mark_unit_complete(checkpoint_dir, unit_id, scorer, extra_fields=None):
 
 def load_scorer_checkpoint(record, in_dim, hidden=8):
     scorer = AttentionScorer(in_dim, hidden=hidden)
-    scorer.load_state_dict(torch.load(record["model_path"], weights_only=True))
+    # progress.jsonl was written on Windows (backslash separators); normalise so it loads on any OS.
+    model_path = record["model_path"].replace("\\", "/")
+    scorer.load_state_dict(torch.load(model_path, weights_only=True))
     scorer.eval()
     return scorer
 
