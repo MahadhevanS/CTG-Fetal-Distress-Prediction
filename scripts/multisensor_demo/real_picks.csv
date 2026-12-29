@@ -1,0 +1,4 @@
+pid,ph,title,blurb
+1495,7.03,Real CTG: acidemic delivery URM flags,"Real CTU-UHB recording 1495 (umbilical pH 7.03), last 40 minutes, parity 0. Picked as a good-signal acidemic delivery that URM scores high, so it flatters the model. Sensor stages are bypassed: this is recorded FHR and UC only."
+1229,7.13,Real CTG: acidemic delivery URM misses,"Real CTU-UHB recording 1229 (umbilical pH 7.13, just under the 7.15 cutoff), last 40 minutes, parity 0. Picked as a good-signal acidemic delivery whose URM score never reaches the operating point: a miss. Sensor stages are bypassed: this is recorded FHR and UC only."
+1155,7.34,Real CTG: normal delivery,"Real CTU-UHB recording 1155 (umbilical pH 7.34), last 40 minutes, parity 0. Picked as a good-signal normal delivery with a low URM score. Note how close its score sits to the operating point: URM scores are compressed. Sensor stages are bypassed: this is recorded FHR and UC only."
