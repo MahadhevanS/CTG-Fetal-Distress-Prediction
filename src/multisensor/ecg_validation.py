@@ -47,6 +47,7 @@ class Capture:
     applied: dict = field(default_factory=dict)
     host_time_s: Optional[np.ndarray] = None
     provenance: str = "hardware"
+    aux: dict = field(default_factory=dict)   # extra per-sample columns (e.g. lo_plus, lo_minus), same length
 
     def ch(self, name: Optional[str] = None) -> int:
         name = name or self.applied.get("channel") or self.channels[0]
@@ -56,6 +57,10 @@ class Capture:
         """(t_s, data) sorted by sample_index, duplicates dropped; t is device time from sample_index."""
         idx, first = np.unique(self.sample_index, return_index=True)
         return (idx - idx[0]) / self.fs, self.data[:, first]
+
+    def clean_aux(self, name: str) -> np.ndarray:
+        _, first = np.unique(self.sample_index, return_index=True)
+        return np.asarray(self.aux[name])[first]
 
 
 @dataclass
@@ -441,6 +446,67 @@ def analyse_open_input(c: Capture, cr: Criteria, mains_hz: float, full_scale_v: 
                      "; ".join(h.warnings) or "health check raised nothing for an open input", c.cid)]
 
 
+# ----------------------------------------------------------------------------- lead-off flag
+def analyse_lead_off(c: Capture, cr: Criteria):
+    """Board's lead-off pins (AD8232 LO+/LO-) against known electrode-detach epochs.
+    applied.detach_s = [[start_s, end_s], ...] (seconds from capture start, electrode physically lifted)."""
+    t, _ = c.clean()
+    flag = np.zeros(len(t), bool)
+    for k in ("lo_plus", "lo_minus"):
+        if k in c.aux:
+            flag |= c.clean_aux(k) > 0.5
+    ep = c.applied["detach_s"]
+    hit = [float(flag[(t >= a + 1.0) & (t < b)].mean()) >= 0.9 for a, b in ep]
+    att = np.ones(len(t), bool)
+    for a, b in ep:
+        att &= ~((t >= a - 1.0) & (t < b + 1.0))
+    return [cr.judge("LO.flag_hit", "lead_off", float(np.mean(hit)),
+                     f"{len(ep)} detach epochs; flag high >= 90 % of the time from 1 s after lift", c.cid),
+            cr.judge("LO.false_alarm", "lead_off", float(flag[att].mean()) if att.any() else None,
+                     "flag high while electrodes attached", c.cid)]
+
+
+# ----------------------------------------------------------------------------- on-body ECG quality
+def analyse_onbody(c: Capture, cr: Criteria, gain: Optional[float]):
+    """Resting on-body ECG: does the channel give usable beats? Reference HR (applied.ref_hr_bpm) comes from an
+    independent source (pulse oximeter / chest strap / counted pulse); the script cannot supply it."""
+    from .separation import _bandpass
+    t, d = c.clean()
+    x = d[c.ch()]
+    fr = SensorFrame(fs=c.fs, channels=[Channel("ref", SensorKind.MATERNAL_ECG, x)])
+    beats = detect_maternal_reference(fr).beat_times_s
+    out = []
+    rr = np.diff(beats)
+    hr = 60.0 / np.median(rr) if len(rr) > 3 else None
+    ref = c.applied.get("ref_hr_bpm")
+    out.append(cr.judge("B.hr_error", "onbody", float(hr - ref) if (hr and ref) else None,
+                        f"detected {hr:.1f} bpm, reference {ref}" if (hr and ref) else
+                        "no ref_hr_bpm (independent reference) supplied" if not ref else "too few beats", c.cid))
+    dur = t[-1]
+    nwin, good = int(dur // 10), 0
+    for w in range(nwin):
+        b = beats[(beats >= 10 * w) & (beats < 10 * (w + 1))]
+        r = np.diff(b)
+        good += int(len(b) >= 5 and np.all((r > 0.4) & (r < 1.5)))
+    out.append(cr.judge("B.coverage", "onbody", good / nwin if nwin else None,
+                        f"{good} of {nwin} 10 s windows with >=5 beats and every RR in 0.4-1.5 s", c.cid))
+    if len(beats) > 5:
+        f = _bandpass(x, c.fs, 5.0, min(40.0, 0.4 * c.fs))
+        amp = [np.ptp(f[max(0, int((b - 0.05) * c.fs)):int((b + 0.05) * c.fs) + 1]) for b in beats]
+        away = np.ones(len(f), bool)
+        for b in beats:
+            away[max(0, int((b - 0.15) * c.fs)):int((b + 0.15) * c.fs)] = False
+        sig = float(np.std(f[away])) if away.any() else np.nan
+        snr = 20 * np.log10(np.median(amp) / (6.6 * sig)) if sig > 0 else None
+        out.append(cr.judge("B.qrs_snr", "onbody", float(snr) if snr is not None else None,
+                            f"median QRS pp / noise pp (6.6 sigma, 5-40 Hz, away from beats); QRS pp "
+                            f"{np.median(amp) / gain * 1e6:.0f} uV input-referred" if gain else
+                            "median QRS pp / noise pp (6.6 sigma, 5-40 Hz, away from beats)", c.cid))
+        out.append(cr.judge("B.rr_cv", "onbody", float(np.std(rr) / np.mean(rr)),
+                            "RR variability incl. real HRV and missed/extra beats", c.cid))
+    return out
+
+
 # ----------------------------------------------------------------------------- motion
 def analyse_motion(c: Capture, cr: Criteria, gain: Optional[float]):
     t, d = c.clean()
@@ -585,6 +651,10 @@ def run_validation(meta: dict, caps: List[Capture], cr: Optional[Criteria] = Non
         res += analyse_motion(c, cr, g)
     for c in by.get("ecg_fidelity", []):
         res += analyse_ecg_fidelity(c, cr)
+    for c in by.get("lead_off", []):
+        res += analyse_lead_off(c, cr)
+    for c in by.get("onbody", []):
+        res += analyse_onbody(c, cr, g)
     return RunReport(meta.get("run_id", "run"), prov, meta, res, g, gsrc)
 
 
@@ -627,15 +697,16 @@ def load_capture_csv(path: str, spec: dict, adc: dict, fs: float, provenance: st
     names = list(arr.dtype.names)
     if "sample_index" not in names:
         raise ValueError(f"{path}: no sample_index column (the firmware contract needs the device counter)")
-    chans = spec.get("channels") or [n for n in names if n not in ("sample_index", "host_time_s", "seq")]
+    chans = spec.get("channels") or [n for n in names if n not in ("sample_index", "host_time_s", "seq", "lo_plus", "lo_minus")]
     data = np.stack([np.asarray(arr[n], float) for n in chans])
     if adc.get("units", "counts") == "counts":
         if not adc.get("lsb_v"):
             raise ValueError("adc.lsb_v required to convert counts to volts")
         data = (data - float(adc.get("offset_counts", 0))) * float(adc["lsb_v"])
     ht = np.asarray(arr["host_time_s"], float) if "host_time_s" in names else None
+    aux = {k: np.asarray(arr[k], float) for k in spec.get("aux", [])}
     return Capture(spec["id"], spec["test"], fs, chans, data, np.asarray(arr["sample_index"], np.int64),
-                   spec.get("applied", {}), ht, provenance)
+                   spec.get("applied", {}), ht, provenance, aux)
 
 
 def load_manifest(path: str):

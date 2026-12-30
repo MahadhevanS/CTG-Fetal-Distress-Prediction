@@ -19,6 +19,7 @@ EXPECT = {
     "skew": {"R1.channel_skew"}, "slow_recovery": {"S.recovery"}, "high_z": {"Z.gain_vs_z"},
     "open_undetected": {"Z.open_detected"}, "quiet_motion": {"A.motion_detectable"},
     "bad_ecg": {"E.hr_error", "E.beat_sensitivity"},
+    "lo_dead": {"LO.flag_hit"}, "dry_noisy": {"B.coverage", "B.hr_error"},
 }
 
 
@@ -104,3 +105,28 @@ def test_report_files_are_stamped_simulated(tmp_path):
     base = write_report(rep, str(tmp_path))
     assert "SIMULATED_" in base
     assert "NOT hardware results" in open(base + ".md").read()
+
+
+def test_ad8232_profile_loads_and_runs():
+    import os
+    from src.multisensor.ecg_validation import DEFAULT_CRITERIA
+    prof = os.path.join(os.path.dirname(DEFAULT_CRITERIA), "ecg_validation_criteria_ad8232.json")
+    cr = Criteria(prof)
+    assert cr.params["band_hi_hz"] == 40.0
+    meta, caps = make_run()
+    assert run_validation(meta, [c for c in caps if c.test in ("noise", "gain", "onbody", "lead_off")], cr).verdict in ("PASS", "INCOMPLETE")
+
+
+def test_lead_off_flags_come_through_csv_loader(tmp_path):
+    meta, caps = make_run(["lo_dead"])
+    rep = run_validation(*load_manifest(write_csv_run(str(tmp_path), meta, caps)))
+    assert "LO.flag_hit" in _failed(rep)
+
+
+def test_serial_line_parser_rejects_garbage():
+    import importlib.util, os
+    spec = importlib.util.spec_from_file_location(
+        "cap", os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "ecg_serial_capture.py"))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    assert m.parse_line("5,2000,0,1") == (5, 2000, 0, 1)
+    assert m.parse_line("#fw") is None and m.parse_line("5,20") is None and m.parse_line("a,b,c,d") is None

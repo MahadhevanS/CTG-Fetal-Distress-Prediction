@@ -274,6 +274,48 @@
       "limit": 10.0,
       "unit": "ms",
       "basis": "proposed (R2: beat timing to a few ms; detector is the repo's envelope peak picker, not a QRS fiducial)"
+    },
+    "LO.flag_hit": {
+      "desc": "Lead-off pin raised for lifted electrode epochs",
+      "op": ">=",
+      "limit": 1.0,
+      "unit": "fraction of epochs",
+      "basis": "spec section 4 (lifting a lead must raise the warning)"
+    },
+    "LO.false_alarm": {
+      "desc": "Lead-off pin high while electrodes attached",
+      "op": "<=",
+      "limit": 0.01,
+      "unit": "fraction of time",
+      "basis": "proposed"
+    },
+    "B.hr_error": {
+      "desc": "On-body HR vs independent reference",
+      "op": "abs<=",
+      "limit": 3.0,
+      "unit": "bpm",
+      "basis": "proposed (reference is a pulse/strap reading, not a lab ECG)"
+    },
+    "B.coverage": {
+      "desc": "10 s windows at rest with a usable beat train",
+      "op": ">=",
+      "limit": 0.9,
+      "unit": "fraction",
+      "basis": "proposed"
+    },
+    "B.qrs_snr": {
+      "desc": "On-body QRS amplitude over noise (reported; compare electrode types)",
+      "op": "info",
+      "limit": null,
+      "unit": "dB",
+      "basis": "report"
+    },
+    "B.rr_cv": {
+      "desc": "RR coefficient of variation at rest (reported)",
+      "op": "info",
+      "limit": null,
+      "unit": "ratio",
+      "basis": "report"
     }
   }
 }

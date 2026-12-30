@@ -37,6 +37,8 @@ FAULTS = {
     "open_undetected": "open input looks like normal noise",
     "quiet_motion": "motion produces almost no signal change",
     "bad_ecg": "reference ECG with missed beats",
+    "lo_dead": "lead-off pin never fires",
+    "dry_noisy": "on-body dry-electrode signal buried in noise and wander",
 }
 
 
@@ -203,6 +205,31 @@ def make_run(faults: Iterable[str] = (), seed: int = 0) -> Tuple[dict, List[Capt
     y = _chain(lambda t: np.interp(t, tt, 1e-3 * ecg2, left=0, right=0), len(ecg), rng, faults)
     caps.append(_cap("E1", "ecg_fidelity", _adc(y, rng, faults), dict(true_beat_times_s=beats.tolist()), faults))
 
+    # lead-off pins: electrode lifted at 20-30 s and 40-50 s
+    n = int(60 * fs)
+    tt = np.arange(n) / fs
+    det = [[20.0, 30.0], [40.0, 50.0]]
+    off = np.zeros(n, bool)
+    for a, b in det:
+        off |= (tt >= a + 0.2) & (tt < b)
+    y = _adc(np.zeros(n), rng, faults, 20e-6)
+    y[off] = P["fs_v"]
+    flag = np.zeros(n) if "lo_dead" in faults else off.astype(float)
+    c = _cap("L1", "lead_off", y, dict(detach_s=det), faults)
+    c.aux = dict(lo_plus=flag, lo_minus=flag)
+    caps.append(c)
+
+    # on-body resting ECG (simulated stand-in for a person), 1 mV QRS, independent reference HR supplied
+    fr2, tr2 = simulate(120.0, fs=fs, seed=seed + 7)
+    e2 = fr2.channels[0].data / np.abs(fr2.channels[0].data).max()
+    tb = np.arange(len(e2)) / fs
+    noise_v = np.zeros(len(e2))
+    if "dry_noisy" in faults:
+        noise_v = 1.5e-3 * rng.standard_normal(len(e2)) + 3e-3 * np.sin(2 * np.pi * 0.3 * tb)
+    y = _chain(lambda t: np.interp(t, tb, 1e-3 * e2 + noise_v, left=0, right=0), len(e2), rng, faults)
+    ref_hr = round(60.0 / float(np.median(np.diff(tr2.maternal_beats_s))), 1)
+    caps.append(_cap("B1", "onbody", _adc(y, rng, faults), dict(ref_hr_bpm=ref_hr), faults))
+
     # motion: rest 0-30 s, then four annotated movement epochs; ECG phantom 200 uV underneath
     n = int(120 * fs)
     tt = np.arange(n) / fs
@@ -242,13 +269,14 @@ def write_csv_run(outdir: str, meta: dict, caps: List[Capture]) -> str:
     m = json.loads(json.dumps(meta))
     m["captures"] = []
     for c in caps:
-        cols = ["sample_index"] + (["host_time_s"] if c.host_time_s is not None else []) + c.channels
+        cols = ["sample_index"] + (["host_time_s"] if c.host_time_s is not None else []) + c.channels + list(c.aux)
         mat = [c.sample_index] + ([c.host_time_s] if c.host_time_s is not None else []) \
-            + [np.round(c.data[i] / LSB) + 32768 for i in range(len(c.channels))]
+            + [np.round(c.data[i] / LSB) + 32768 for i in range(len(c.channels))] + [c.aux[k] for k in c.aux]
         fn = f"{c.cid}.csv"
         np.savetxt(os.path.join(outdir, fn), np.column_stack(mat), delimiter=",", header=",".join(cols), comments="",
-                   fmt=["%d"] + (["%.6f"] if c.host_time_s is not None else []) + ["%d"] * len(c.channels))
-        m["captures"].append(dict(id=c.cid, test=c.test, file=fn, channels=c.channels, applied=c.applied))
+                   fmt=["%d"] + (["%.6f"] if c.host_time_s is not None else []) + ["%d"] * len(c.channels) + ["%d"] * len(c.aux))
+        m["captures"].append(dict(id=c.cid, test=c.test, file=fn, channels=c.channels, applied=c.applied,
+                                  aux=list(c.aux)))
     p = os.path.join(outdir, "manifest.json")
     with open(p, "w") as f:
         json.dump(m, f, indent=1)
