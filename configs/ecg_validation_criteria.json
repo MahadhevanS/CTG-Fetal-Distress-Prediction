@@ -1,0 +1,279 @@
+{
+  "_comment": "Acceptance criteria for the biopotential (ECG) channel. 'basis' says where each limit comes from: 'spec' = docs/hardware_spec.md (requirement or bench table); 'proposed' = a starting value chosen by the validation plan, NOT yet confirmed by the hardware owner; 'datasheet' = to be filled from the actual part's datasheet. A limit of null means the owner must supply it; the check then reports NOT_RUN. Edit values here, not in code.",
+  "params": {
+    "band_lo_hz": 0.5,
+    "band_hi_hz": 100.0,
+    "passband_lo_hz": 1.0,
+    "passband_hi_hz": 100.0,
+    "z_source_spec_ohm": 100000,
+    "generator_ppm": 20.0
+  },
+  "criteria": {
+    "R2.fs_declared": {
+      "desc": "Declared sample rate on biopotential channel",
+      "op": ">=",
+      "limit": 250,
+      "unit": "Hz",
+      "basis": "spec R2"
+    },
+    "R2.fs_effective": {
+      "desc": "Effective sample rate (samples received / elapsed device time)",
+      "op": ">=",
+      "limit": 249.5,
+      "unit": "Hz",
+      "basis": "spec R2 (0.2 % tolerance proposed)"
+    },
+    "R1.index_monotone": {
+      "desc": "sample_index strictly increasing (no duplicates or reordering)",
+      "op": "<=",
+      "limit": 0,
+      "unit": "violations",
+      "basis": "spec R1 / section 4"
+    },
+    "R6.lost_frac": {
+      "desc": "Lost samples over the run",
+      "op": "<=",
+      "limit": 0.01,
+      "unit": "fraction",
+      "basis": "spec section 4"
+    },
+    "R6.longest_gap": {
+      "desc": "Longest gap (reported, no limit until firmware owner sets one)",
+      "op": "info",
+      "limit": null,
+      "unit": "s",
+      "basis": "spec R6"
+    },
+    "R6.gap_visible": {
+      "desc": "Induced dropout visible as counter gap",
+      "op": ">=",
+      "limit": 0.9,
+      "unit": "fraction of induced gap seen",
+      "basis": "spec R6 (0.9 proposed)"
+    },
+    "R6.no_device_fill": {
+      "desc": "Runs of linearly interpolated / held samples (device-side fill)",
+      "op": "<=",
+      "limit": 0,
+      "unit": "runs",
+      "basis": "spec R5/R6"
+    },
+    "R10.clock_host_ppm": {
+      "desc": "Sample clock error vs host time",
+      "op": "abs<=",
+      "limit": 200,
+      "unit": "ppm",
+      "basis": "spec R10"
+    },
+    "T.clock_gen_ppm": {
+      "desc": "Sample clock error vs reference tone generator",
+      "op": "abs<=",
+      "limit": 200,
+      "unit": "ppm",
+      "basis": "spec R10"
+    },
+    "T.phase_wander": {
+      "desc": "Window-scale sample-time wander vs reference tone (rms)",
+      "op": "<=",
+      "limit": 0.5,
+      "unit": "ms",
+      "basis": "proposed (fetal QRS timing to a few ms, R2)"
+    },
+    "R1.channel_skew": {
+      "desc": "Inter-channel skew, same tone on all channels",
+      "op": "abs<=",
+      "limit": 0.5,
+      "unit": "ms",
+      "basis": "proposed (R1 shared clock)"
+    },
+    "G.gain_error": {
+      "desc": "Measured gain vs nominal design gain",
+      "op": "abs<=",
+      "limit": 5.0,
+      "unit": "%",
+      "basis": "proposed (needs nominal gain in manifest)"
+    },
+    "G.nonlinearity": {
+      "desc": "Gain deviation across input levels",
+      "op": "abs<=",
+      "limit": 1.0,
+      "unit": "%",
+      "basis": "proposed"
+    },
+    "G.fs_range_in": {
+      "desc": "Input-referred full scale (reported)",
+      "op": "info",
+      "limit": null,
+      "unit": "mV pk",
+      "basis": "design"
+    },
+    "F.passband": {
+      "desc": "Max deviation from mid-band gain across passband",
+      "op": "abs<=",
+      "limit": 3.0,
+      "unit": "dB",
+      "basis": "proposed"
+    },
+    "F.hp_corner": {
+      "desc": "Low-frequency -3 dB corner",
+      "op": "<=",
+      "limit": 0.5,
+      "unit": "Hz",
+      "basis": "proposed"
+    },
+    "F.alias_rejection": {
+      "desc": "Attenuation of tone aliasing into the band",
+      "op": ">=",
+      "limit": 40.0,
+      "unit": "dB",
+      "basis": "proposed"
+    },
+    "N.irn_rms": {
+      "desc": "Input-referred noise, 0.5-100 Hz, inputs shorted",
+      "op": "<=",
+      "limit": 2.0,
+      "unit": "uV rms",
+      "basis": "proposed (fetal abdominal QRS is tens of uV; owner to confirm)"
+    },
+    "N.irn_pp": {
+      "desc": "Input-referred noise peak-to-peak (6.6 sigma)",
+      "op": "info",
+      "limit": null,
+      "unit": "uV pp",
+      "basis": "report"
+    },
+    "N.floor_density": {
+      "desc": "White-noise density 20-100 Hz, input-referred",
+      "op": "info",
+      "limit": null,
+      "unit": "nV/rtHz",
+      "basis": "compare to datasheet"
+    },
+    "N.vs_datasheet": {
+      "desc": "Measured density / datasheet density at this gain",
+      "op": "<=",
+      "limit": 2.0,
+      "unit": "ratio",
+      "basis": "datasheet (needs datasheet_density_nv in manifest; 2x proposed)"
+    },
+    "N.lsb_in": {
+      "desc": "Input-referred size of one ADC LSB",
+      "op": "<=",
+      "limit": 1.0,
+      "unit": "uV",
+      "basis": "proposed"
+    },
+    "C.cmrr_balanced": {
+      "desc": "CMRR at mains, matched source impedance",
+      "op": ">=",
+      "limit": 80.0,
+      "unit": "dB",
+      "basis": "proposed (compare datasheet)"
+    },
+    "C.cmrr_imbalanced": {
+      "desc": "CMRR at mains, source impedance imbalance applied",
+      "op": ">=",
+      "limit": 60.0,
+      "unit": "dB",
+      "basis": "proposed"
+    },
+    "M.mains_ratio": {
+      "desc": "Power within +-1 Hz of mains / 1-100 Hz power (electrodes on phantom/volunteer)",
+      "op": "<=",
+      "limit": 0.5,
+      "unit": "fraction",
+      "basis": "spec section 4"
+    },
+    "M.mains_amp": {
+      "desc": "Input-referred mains amplitude (reported)",
+      "op": "info",
+      "limit": null,
+      "unit": "uV pk",
+      "basis": "report"
+    },
+    "S.reaches_rail": {
+      "desc": "Overdrive is visible at the rails",
+      "op": ">=",
+      "limit": 0.5,
+      "unit": "fraction of overdrive samples",
+      "basis": "spec section 4 (clipping must be detectable)"
+    },
+    "S.recovery": {
+      "desc": "Time to return within 10 % of pre-overload amplitude",
+      "op": "<=",
+      "limit": 1.0,
+      "unit": "s",
+      "basis": "proposed"
+    },
+    "S.clip_normal": {
+      "desc": "Samples at rails during normal-level signal",
+      "op": "<=",
+      "limit": 0.005,
+      "unit": "fraction",
+      "basis": "spec section 4"
+    },
+    "Z.gain_vs_z": {
+      "desc": "Gain change at specified source impedance",
+      "op": "abs<=",
+      "limit": 1.0,
+      "unit": "dB",
+      "basis": "proposed"
+    },
+    "Z.noise_vs_z": {
+      "desc": "Input-referred residual noise at the specified source impedance (tone removed, 0.5-100 Hz)",
+      "op": "<=",
+      "limit": 4.0,
+      "unit": "uV rms",
+      "basis": "proposed (2x the shorted-input limit; source thermal noise alone is ~0.6 uV rms at 100 kohm per leg)"
+    },
+    "Z.open_detected": {
+      "desc": "Open (lead-off) input flagged by flatline/clip/mains health check",
+      "op": ">=",
+      "limit": 1,
+      "unit": "bool",
+      "basis": "spec section 4 (lead-off must raise a warning)"
+    },
+    "A.motion_detectable": {
+      "desc": "Annotated movement epochs exceed 5x resting amplitude",
+      "op": ">=",
+      "limit": 0.9,
+      "unit": "fraction of epochs",
+      "basis": "proposed (feeds validity engine)"
+    },
+    "A.motion_ratio": {
+      "desc": "Worst epoch rms / resting rms (characterisation)",
+      "op": "info",
+      "limit": null,
+      "unit": "ratio",
+      "basis": "report"
+    },
+    "A.baseline_excursion": {
+      "desc": "Peak baseline excursion in movement (characterisation)",
+      "op": "info",
+      "limit": null,
+      "unit": "uV",
+      "basis": "report"
+    },
+    "E.hr_error": {
+      "desc": "Heart-rate error on reference ECG source",
+      "op": "abs<=",
+      "limit": 1.0,
+      "unit": "bpm",
+      "basis": "proposed (R3 maternal reference)"
+    },
+    "E.beat_sensitivity": {
+      "desc": "Fraction of true beats detected",
+      "op": ">=",
+      "limit": 0.99,
+      "unit": "fraction",
+      "basis": "proposed (R3)"
+    },
+    "E.beat_time_error": {
+      "desc": "Median |detected - true| beat time",
+      "op": "<=",
+      "limit": 10.0,
+      "unit": "ms",
+      "basis": "proposed (R2: beat timing to a few ms; detector is the repo's envelope peak picker, not a QRS fiducial)"
+    }
+  }
+}
