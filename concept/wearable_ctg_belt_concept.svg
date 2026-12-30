@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 640" font-family="Helvetica, Arial, sans-serif">
+  <rect width="1180" height="640" fill="#f7f8fa"/>
+  <text x="30" y="38" font-size="22" font-weight="700" fill="#1f2937">Wearable CTG belt - CONCEPT SKETCH (front view, worn on abdomen)</text>
+  <text x="30" y="62" font-size="13" fill="#b91c1c">Illustration of the Zeroth Review Module 1 description. Not a final design: sizes, positions and enclosure location are placeholders.</text>
+
+  <!-- torso / abdomen -->
+  <path d="M250 110 C300 90 460 90 510 110 C560 140 575 260 560 380 C550 470 520 540 500 580 L260 580 C240 540 210 470 200 380 C185 260 200 140 250 110 Z" fill="#fde7d3" stroke="#c9a27e" stroke-width="2"/>
+  <ellipse cx="380" cy="400" rx="9" ry="12" fill="#e8c9a8" stroke="#c9a27e"/>
+  <text x="380" y="432" font-size="11" text-anchor="middle" fill="#8a6a4a">navel</text>
+  <ellipse cx="380" cy="300" rx="120" ry="115" fill="none" stroke="#c9a27e" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="380" y="176" font-size="11" text-anchor="middle" fill="#8a6a4a">uterine fundus (approx.)</text>
+
+  <!-- belt -->
+  <path d="M196 250 C300 232 460 232 564 250 L566 380 C460 398 300 398 194 380 Z" fill="#cfd8e3" stroke="#64748b" stroke-width="2.5" opacity="0.85"/>
+
+  <!-- flex sensor along belt -->
+  <path d="M206 360 C300 376 460 376 554 360" fill="none" stroke="#7c3aed" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- 2x2 piezo -->
+  <g fill="#f59e0b" stroke="#92400e" stroke-width="2">
+    <circle cx="335" cy="285" r="26"/><circle cx="425" cy="285" r="26"/>
+    <circle cx="335" cy="345" r="26"/><circle cx="425" cy="345" r="26"/>
+  </g>
+  <g font-size="12" font-weight="700" fill="#451a03" text-anchor="middle">
+    <text x="335" y="289">P1</text><text x="425" y="289">P2</text><text x="335" y="349">P3</text><text x="425" y="349">P4</text>
+  </g>
+  <!-- force sensor between piezo -->
+  <rect x="368" y="304" width="24" height="24" rx="4" fill="#10b981" stroke="#065f46" stroke-width="2"/>
+  <text x="380" y="320" font-size="10" font-weight="700" text-anchor="middle" fill="#022c22">F</text>
+
+  <!-- lateral electrodes -->
+  <g fill="#3b82f6" stroke="#1e3a8a" stroke-width="2">
+    <rect x="212" y="292" width="34" height="46" rx="8"/><rect x="514" y="292" width="34" height="46" rx="8"/>
+  </g>
+  <text x="229" y="320" font-size="11" font-weight="700" text-anchor="middle" fill="#fff">E1</text>
+  <text x="531" y="320" font-size="11" font-weight="700" text-anchor="middle" fill="#fff">E2</text>
+
+  <!-- enclosure (location TBD) -->
+  <rect x="458" y="238" width="104" height="38" rx="6" fill="#1f2937" stroke="#111827" stroke-width="2"/>
+  <text x="510" y="253" font-size="10" text-anchor="middle" fill="#e5e7eb">ESP32-S3 + IMU</text>
+  <text x="510" y="267" font-size="10" text-anchor="middle" fill="#e5e7eb">INA333 + radio</text>
+  <path d="M246 315 L300 310 M531 292 C531 285 525 280 520 276" stroke="#94a3b8" stroke-width="1.5" fill="none" stroke-dasharray="3 3"/>
+
+  <!-- legend -->
+  <g font-size="13" fill="#1f2937">
+    <text x="620" y="130" font-weight="700" font-size="15">Module 1 - sensing unit</text>
+    <circle cx="634" cy="156" r="10" fill="#f59e0b" stroke="#92400e" stroke-width="2"/>
+    <text x="656" y="161">4 piezo elements, 2x2 over fundal / mid-abdomen (P1-P4)</text>
+    <rect x="624" y="180" width="20" height="20" rx="5" fill="#3b82f6" stroke="#1e3a8a" stroke-width="2"/>
+    <text x="656" y="195">Biopotential electrodes, lateral (E1, E2) + INA333-class amp</text>
+    <rect x="624" y="214" width="20" height="20" rx="4" fill="#10b981" stroke="#065f46" stroke-width="2"/>
+    <text x="656" y="229">Force sensor between piezo elements (belt pressure)</text>
+    <path d="M624 258 L644 258" stroke="#7c3aed" stroke-width="6" stroke-linecap="round"/>
+    <text x="656" y="263">Flex / deformation sensor along belt (fit, displacement)</text>
+    <rect x="624" y="282" width="20" height="20" rx="4" fill="#1f2937"/>
+    <text x="656" y="297">Enclosure: ESP32-S3-class MCU, 6-axis IMU (MPU6050-class), radio</text>
+
+    <text x="620" y="352" font-weight="700" font-size="15">Data path</text>
+    <text x="620" y="378">All channels -> one ESP32-S3 (common clock)</text>
+    <text x="620" y="400">-> validity engine (faults, contact, spatial agreement,</text>
+    <text x="620" y="418">    motion) -> time-aligned validity mask</text>
+    <text x="620" y="440">-> low-power wireless (signals + mask)</text>
+    <text x="620" y="462">-> monitoring unit running the URM</text>
+    <text x="620" y="484">-> normal / concerning / signal too poor to judge</text>
+    <text x="620" y="520" font-size="12" fill="#b91c1c">Local indicator on the belt shows validity and</text>
+    <text x="620" y="538" font-size="12" fill="#b91c1c">the reposition prompt (placement not specified).</text>
+  </g>
+</svg>
